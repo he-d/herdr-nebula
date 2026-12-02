@@ -1,0 +1,307 @@
+{
+  "id": "root",
+  "type": "column",
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    8
+  ],
+  "theme": "kanagawa",
+  "font": "CaskaydiaMono Nerd Font",
+  "ui_font": "CaskaydiaMono Nerd Font",
+  "background": {
+    "image": "backgrounds/nebula/1-spiral-galaxy.png",
+    "fit": "cover"
+  },
+  "terminal_padding": [
+    12,
+    12
+  ],
+  "preview": "layouts/nebula.svg",
+  "toast": "nebula-toast",
+  "terminal_menu": "nebula-menu",
+  "resizable": false,
+  "children": [
+    {
+      "id": "nebula-dialog-controller",
+      "type": "block",
+      "size": {
+        "px": 0
+      },
+      "content": {
+        "mod": "nebula-dialog"
+      }
+    },
+    {
+      "id": "nebula-close-controller",
+      "type": "block",
+      "size": {
+        "px": 0
+      },
+      "content": {
+        "mod": "nebula-close"
+      }
+    },
+    {
+      "id": "topbar",
+      "type": "row",
+      "size": {
+        "px": 30
+      },
+      "background": "chrome",
+      "resizable": false,
+      "children": [
+        {
+          "id": "bar-left",
+          "type": "block",
+          "content": {
+            "mod": "nebula-bar",
+            "props": {
+              "part": "left"
+            }
+          },
+          "size": {
+            "weight": 3
+          },
+          "window_drag": true
+        },
+        {
+          "id": "bar-right",
+          "type": "block",
+          "size": {
+            "px": 90
+          },
+          "window_drag": true,
+          "content": {
+            "mod": "nebula-bar",
+            "props": {
+              "part": "right"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "desk",
+      "type": "row",
+      "padding": 10,
+      "gap": 10,
+      "resizable": true,
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "size": {
+            "px": 243
+          },
+          "min": 44,
+          "max": 480,
+          "resizable": false,
+          "children": [
+            {
+              "id": "sidebar-lists",
+              "type": "column",
+              "size": {
+                "weight": 1
+              },
+              "gap": 10,
+              "resizable": true,
+              "children": [
+                {
+                  "id": "spaces",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90,
+                  "content": {
+                    "mod": "nebula-spaces"
+                  },
+                  "background": "chrome",
+                  "border": {
+                    "width": 2,
+                    "color": "border"
+                  },
+                  "radius": 10
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90,
+                  "content": {
+                    "mod": "nebula-agents"
+                  },
+                  "background": "chrome",
+                  "border": {
+                    "width": 2,
+                    "color": "border"
+                  },
+                  "radius": 10
+                }
+              ]
+            },
+            {
+              "id": "sidebar-footer",
+              "type": "block",
+              "size": {
+                "px": 84
+              },
+              "content": {
+                "mod": "nebula-chrome",
+                "props": {
+                  "footer": true
+                }
+              },
+              "background": "chrome",
+              "border": {
+                "width": 2,
+                "color": "border"
+              },
+              "radius": 10
+            }
+          ],
+          "gap": 10
+        },
+        {
+          "id": "work",
+          "type": "column",
+          "gap": 10,
+          "resizable": false,
+          "children": [
+            {
+              "id": "tabs",
+              "type": "block",
+              "size": {
+                "px": 36
+              },
+              "background": "chrome",
+              "border": {
+                "width": 2,
+                "color": "border"
+              },
+              "content": {
+                "mod": "nebula-tabs"
+              },
+              "radius": 10
+            },
+            {
+              "id": "work-body",
+              "type": "row",
+              "gap": 10,
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "nebula-pane"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "#00000000",
+                      "border": {
+                        "width": 2,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 2,
+                        "color": "accent"
+                      },
+                      "radius": 10,
+                      "gap": 10,
+                      "lone": true,
+                      "veil": 0.2
+                    }
+                  }
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "nebula-files"
+                          }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "stack",
+                          "active": "changes-view",
+                          "children": [
+                            {
+                              "id": "changes-view",
+                              "type": "block",
+                              "content": {
+                                "mod": "nebula-changes",
+                                "props": {
+                                  "graph": "git-graph"
+                                }
+                              }
+                            },
+                            {
+                              "id": "git-graph",
+                              "type": "block",
+                              "content": {
+                                "mod": "nebula-changes",
+                                "props": {
+                                  "view": "graph",
+                                  "back": "changes-view"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "devops",
+                          "type": "block",
+                          "content": {
+                            "mod": "nebula-devops"
+                          }
+                        },
+                        {
+                          "id": "github",
+                          "type": "block",
+                          "content": {
+                            "mod": "nebula-github"
+                          }
+                        }
+                      ],
+                      "active": "changes"
+                    }
+                  ],
+                  "size": {
+                    "px": 475
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true,
+                  "background": "chrome",
+                  "border": {
+                    "width": 2,
+                    "color": "border"
+                  },
+                  "radius": 10
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "terminal_opacity": 0.3
+}
