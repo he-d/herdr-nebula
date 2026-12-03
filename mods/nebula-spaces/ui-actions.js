@@ -1,5 +1,5 @@
 // Generated from ui/actions.js. Edit that source, then run npm run sync-ui.
-import { focused, spaces, openOverlay, run, layout, exec } from "herdr";
+import { focused, spaces, openOverlay, run, layout, exec, shared, setShared } from "herdr";
 
 export function showDialog(spec) {
   return openOverlay({ mod: "nebula-dialog", kind: "dialog", frame: "none", width: 420, height: spec.mode === "prompt" ? (spec.hint ? 180 : 160) : (spec.detail ? 150 : 130), props: spec });
@@ -19,6 +19,14 @@ export function runNebula(name, args = {}) {
     if (!space) return;
     return showDialog({ mode: "confirm", title: "Close space?", detail: space.name,
       command: { name, args: { ...args, id: space.id, confirmed: true } } });
+  }
+  // Confirmed, it goes through nebula-close like a tab's close: the black hole plays first when it
+  // is the space on screen (and the closing effect is on), then the space closes.
+  if (name === "space.close") {
+    const id = args.id ?? focused()?.space;
+    if (!id) return;
+    setShared("nebula-close.requests", [...(shared("nebula-close.requests") ?? []), { command: "space.close", args: { id } }]);
+    return run("nebula-close.process");
   }
   if ((name === "tab.rename" || name === "space.rename") && args.name === undefined) {
     const isTab = name === "tab.rename";

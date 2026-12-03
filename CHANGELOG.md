@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The closing effect also plays when you close the space you are looking at (after confirming); then the whole space closes. Another space still closes at once, and Settings → Look → Closing effect switches it off with the rest.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

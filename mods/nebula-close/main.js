@@ -1,5 +1,5 @@
 import { View, div } from "gpui-kit";
-import { spaces, panes, focused, exec, notify, nextCommand, shared, setShared, openOverlay } from "herdr";
+import { spaces, panes, focused, exec, notify, nextCommand, shared, setShared, openOverlay, run } from "herdr";
 import { closeSafely } from "./safe-close.js";
 import { effectOn } from "./section.js";
 
@@ -8,7 +8,7 @@ export default class NebulaClose extends View {
     cx.spawn(async (cx) => {
       let playing = null;
       const api = {
-        spaces, panes, focused, notify,
+        spaces, panes, focused, notify, run,
         sleep: ms => cx.sleep(ms),
         command: async (command, args) => {
           const result = await exec("herdr-app", ["do", command, JSON.stringify(args)]);
@@ -17,7 +17,7 @@ export default class NebulaClose extends View {
           if (value.error) throw new Error(value.error);
           return value;
         },
-        // Closing the shown tab: the black hole (nebula-blackhole) plays first and hands the request
+        // Closing the shown tab or space: the black hole (nebula-blackhole) plays first and hands the request
         // back with `played` when it is done or cut short; only then is the tab closed.
         play: request => {
           // Switched off in Settings → Look: the tab closes at once.

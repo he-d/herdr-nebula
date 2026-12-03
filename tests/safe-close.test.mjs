@@ -151,10 +151,10 @@ test('does not override focus moved by user during startup', async () => {
   await closeSafely('tab.close', {}, api);
   assert.equal(state.calls.some(c => c[0] === 'tab.select'), false);
 });
-test('explicit space close cannot be routed through this helper', async () => {
+test('a space close goes through the helper, confirmed (the effect comes from api.play, see space-close)', async () => {
   const { state, api } = fixture();
   await closeSafely('space.close', { id: 'space' }, api);
-  assert.deepEqual(state.calls, []);
+  assert.deepEqual(state.calls, [['space.close', { id: 'space', confirmed: true }]]);
 });
 test('remote ids and directory remain machine-qualified', async () => {
   const { state, api } = fixture();

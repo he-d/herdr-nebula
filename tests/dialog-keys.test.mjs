@@ -18,7 +18,7 @@ const dependencies = {
   View: class {}, div: () => element, v_flex: () => element, h_flex: () => element, InputState: { new: () => element }, Input: { new: () => element },
   props: () => current, theme: () => ({}), closeOverlay: (id) => log.push(`close ${id}`), run: (name) => log.push(`run ${name}`), nextCommand: () => new Promise(() => {}),
   surface: (_t, el) => el, button: () => element, inputFrame: () => element, dialogHeader: () => element, UI: { padding: 12, gap: 8, text: 13 },
-  runNebula: () => {}, requestFocus: (target) => log.push(`focus ${target}`),
+  runNebula: (name) => log.push(`run ${name}`), requestFocus: (target) => log.push(`focus ${target}`),
 };
 const body = source.replace(/^import .*;\n/gm, '').replace(/^export function/gm, 'function').replace('export default class', 'return class');
 const Dialog = Function(...Object.keys(dependencies), body)(...Object.values(dependencies));

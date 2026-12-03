@@ -61,7 +61,8 @@ export default class Dialog extends View {
     const p = props();
     const args = { ...p.command.args, ...(p.mode === "prompt" ? { name: this.text } : {}) };
     closeOverlay(p.overlay);
-    run(p.command.name, args);
+    // Through runNebula: a confirmed space close takes the closing effect's way (nebula-close).
+    runNebula(p.command.name, args);
     this.done();
   }
 

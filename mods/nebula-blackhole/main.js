@@ -1,9 +1,9 @@
 // The black hole: a window over the whole app that redraws what is on screen and lets a black
-// hole swallow it. Opened by nebula-bar (quit) and nebula-close (closing the shown tab) with
+// hole swallow it. Opened by nebula-bar (quit) and nebula-close (closing the shown tab or space) with
 //   props: { mode: "app" | "tab", preview?: true, still?: 0..1, request? }
 // "app": the wallpaper's galaxy starts to turn counterclockwise, moves to the middle, becomes a
 // black hole and pulls in every piece of text; then the window closes. "tab": a small hole in the
-// tab's area takes that tab's text; then nebula-close closes the tab (`request`). `preview` plays
+// tab's area takes that tab's text; then nebula-close closes the tab or the space (`request`). `preview` plays
 // it and closes nothing (`still`: holds that moment for 4 s instead, to look at). Any key or click ends it at once (and closes what it was about to).
 //
 // Herdr's own text can't be moved, so this draws a copy: each terminal's screen from `hc read`,
@@ -197,10 +197,12 @@ export default class BlackHole extends View {
   tick(cx) {
     if (this.phase === "play" && (this.still !== null ? Date.now() - this.started > STILL_MS : this.progress() >= 1)) this.finish(false);
     else if (this.phase === "hold") {
-      // A closing tab: stay until it is gone. A closing window: until the app is; if it stays
-      // (the close was refused), give the screen back.
-      const gone = this.mode === "tab" && !spaces().some((s) => s.tabs.some((t) => t.id === this.tabId));
-      if (gone || Date.now() - this.held > (this.mode === "tab" ? 1500 : 2500)) this.fade();
+      // A closing tab: stay until it is gone; a closing space: until the space is. A closing
+      // window: until the app is; if it stays (the close was refused), give the screen back.
+      const gone = this.mode === "tab" && (this.spaceId
+        ? !spaces().some((s) => s.id === this.spaceId)
+        : !spaces().some((s) => s.tabs.some((t) => t.id === this.tabId)));
+      if (gone || Date.now() - this.held > (this.mode === "tab" && !this.spaceId ? 1500 : 2500)) this.fade();
     } else if (this.phase === "fade" && Date.now() - this.faded >= FADE_MS) return this.close();
     if (this.phase !== "load" && this.phase !== "closed") cx.notify();
   }
@@ -213,7 +215,8 @@ export default class BlackHole extends View {
     this.phase = "hold";
     this.held = Date.now();
     if (this.mode === "app") return void run("window.close");
-    this.tabId = p.request?.args?.id ?? p.tab;
+    if (p.request?.command === "space.close") this.spaceId = p.request.args.id;
+    else this.tabId = p.request?.args?.id ?? p.tab;
     if (p.request) {
       // nebula-close closes the tab the safe way; `played` keeps it from opening this again.
       setShared("nebula-close.requests", [...(shared("nebula-close.requests") ?? []), { ...p.request, played: true }]);

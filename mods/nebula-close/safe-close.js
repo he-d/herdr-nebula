@@ -1,12 +1,28 @@
 // Whether closing this tab should first play the black hole (nebula-blackhole): only for the tab
 // on screen, and only once (`played` marks the request the effect hands back).
 export function playsEffect(request, spaces) {
-  if (request?.command !== 'tab.close' || request.played || !request.args?.id) return false;
-  return spaces.find(s => s.active)?.tabs.find(t => t.active)?.id === request.args.id;
+  if (request?.played || !request?.args?.id) return false;
+  const shown = spaces.find(s => s.active);
+  if (request.command === 'space.close') return shown?.id === request.args.id;
+  if (request.command !== 'tab.close') return false;
+  return shown?.tabs.find(t => t.active)?.id === request.args.id;
+}
+
+// A whole space, its close already confirmed: the black hole first when it is the space on screen,
+// then Herdr's own close (its terminals end with it). `api.run` starts it at once; `api.command`
+// would first wait for a process.
+async function closeSpace(args, api, played) {
+  const space = api.spaces().find(s => s.id === args.id);
+  if (!space) return;
+  const request = { command: 'space.close', args: { id: space.id }, played };
+  if (api.play && playsEffect(request, api.spaces())) return void await api.play(request);
+  try { await (api.run ?? api.command)('space.close', { id: space.id, confirmed: true }); }
+  catch (error) { api.notify({ title: 'Could not close space', body: String(error), level: 'error' }); }
 }
 
 // `played`: the black hole has already played for this request. `api.play` (optional) starts it.
 export async function closeSafely(command, args, api, played = false) {
+  if (command === 'space.close') return closeSpace(args, api, played);
   if (!['tab.close', 'pane.close', 'terminal.kill'].includes(command)) return;
   const focus = api.focused();
   const panes = api.panes();

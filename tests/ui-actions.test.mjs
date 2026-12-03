@@ -4,9 +4,10 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 function harness() {
-  const state = { focused: { space: 'one', tab: 'tab-one' }, calls: [], dialogs: [], props: null };
+  const state = { focused: { space: 'one', tab: 'tab-one' }, calls: [], dialogs: [], props: null, shared: {} };
   const context = {
     focused: () => state.focused,
+    shared: (key) => state.shared[key], setShared: (key, value) => { state.shared[key] = value; },
     spaces: () => [
       { id: 'one', name: 'First', tabs: [{ id: 'tab-one', name: 'Original tab' }] },
       { id: 'two', name: 'Second', tabs: [{ id: 'tab-two', name: 'Other tab' }] },
@@ -41,8 +42,9 @@ test('explicit close confirmation and completed rename execute directly', () => 
   action('space.close', { id: 'one', confirmed: true });
   action('tab.rename', { id: 'tab-one', name: '' });
   assert.equal(state.dialogs.length, 0);
+  // The confirmed space close goes to nebula-close (closing effect); the rename runs as it is.
   assert.deepEqual(JSON.parse(JSON.stringify(state.calls)), [
-    ['space.close', { id: 'one', confirmed: true }],
+    ['nebula-close.process'],
     ['tab.rename', { id: 'tab-one', name: '' }],
   ]);
 });
@@ -97,9 +99,19 @@ test('confirmation cancel has no command side effects; Enter executes its captur
   state.focused = { space: 'two', tab: 'tab-two' };
   callbacks.get('key')({ key: 'enter' }, { stop_propagation() {} });
   assert.equal(state.calls[0][0], 'close-overlay');
-  assert.equal(state.calls[1][0], 'space.close');
-  assert.equal(state.calls[1][1].id, 'one');
-  assert.equal(state.calls[1][1].confirmed, true);
+  // Confirmed, the close goes to nebula-close (the closing effect first when the space is shown),
+  // still for the space the dialog was about, not the one focused now.
+  assert.deepEqual(JSON.parse(JSON.stringify(state.calls[1])), ['nebula-close.process']);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.shared['nebula-close.requests'])), [{ command: 'space.close', args: { id: 'one' } }]);
+});
+
+test('a confirmed space close queues for nebula-close, after what is queued already', () => {
+  const { state, action } = harness();
+  state.shared['nebula-close.requests'] = [{ command: 'tab.close', args: { id: 'tab-two' } }];
+  action('space.close', { id: 'two', confirmed: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.calls)), [['nebula-close.process']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.shared['nebula-close.requests'].map((r) => [r.command, r.args.id]))), [['tab.close', 'tab-two'], ['space.close', 'two']]);
+  assert.equal(state.dialogs.length, 0, 'no second question');
 });
 
 test('title bar toggle flips the layout between the system bar and none', () => {
