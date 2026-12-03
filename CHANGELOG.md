@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - First version: the `nebula` layout, its mods (`mods/nebula-*`), wallpapers, theme, keys and tests, as described in README.md.
 - Changes: stage and unstage each file with its box, Stage all and Unstage all next to Stash; tooltips on Wrap, Graph and Commit.
 - Changes: discard every change to one file (undo arrow on the hovered or open row), after a confirm.
+- Changes keys: `space` stages or unstages the shown file, `r` discards its changes (after the confirm), `c` goes to the commit message.
 - Changes: `Split` shows the diff side by side when the diff is at least 760px wide, otherwise in one column.
 
 ### Changed

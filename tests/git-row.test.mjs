@@ -7,11 +7,12 @@ const { step } = Function('shared', 'setShared', 'focused', 'panes', 'run', sect
 
 const source = await readFile(new URL('../mods/nebula-changes/main.js', import.meta.url), 'utf8');
 const calls = [];
+const dialogs = [];
 let failOn = null;
 const refs = 'refs/heads/main\nrefs/heads/feat\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/fix/x\n';
 const element = new Proxy({}, { get: () => () => element });
 const dependencies = {
-  diffRows, splitRows, SPLIT_MIN, step,
+  diffRows, splitRows, SPLIT_MIN, step, openDialog: (action, ctx) => dialogs.push({ action, ctx }),
   View: class {}, div: () => element, image: () => element, svg: () => element, v_flex: () => element, h_flex: () => element,
   InputState: { new: () => ({ on() {}, value: () => '', set_value() {} }) }, Input: { new: () => element }, Scrollbar: { vertical: () => element },
   v_virtual_list: () => element, spaces: () => [{ active: true, folder: '/repo' }], focused: () => ({}), panes: () => [],
@@ -71,10 +72,13 @@ assert.deepEqual(calls, ['rm --cached -r -q -- .']);
 const three = ['a.js', 'b.js', 'c.js'].map((path) => ({ path, staged: false, unstaged: true }));
 const key = (k) => ({ key: k, keystroke: k });
 const nav = async (open, keys, setup = {}) => {
-  const panel = new Changes();
-  const cx = { spawn: (fn) => fn(cx), notify() {}, stop_propagation() { this.stopped = true; } };
-  Object.assign(panel, { root: '/repo', context: JSON.stringify({ cwd: '/repo', on: null }), files: three, open, rows: [], hasHead: true }, setup);
+  const panel = new Changes(), tasks = [];
+  const cx = { spawn: (fn) => tasks.push(fn(cx)), sleep: async () => {}, notify() {}, stop_propagation() { this.stopped = true; } };
+  Object.assign(panel, { root: '/repo', context: JSON.stringify({ cwd: '/repo', on: null }), files: three, open, rows: [], hasHead: true,
+    refresh() {}, input: { focus() { panel.messageFocused = true; } } }, setup);
+  calls.length = 0; dialogs.length = 0;
   for (const k of keys) panel.onKey(key(k), cx);
+  await Promise.all(tasks);
   return panel;
 };
 assert.equal((await nav(null, ['j'])).open, 'a.js', 'j with nothing open: the first file');
@@ -85,6 +89,19 @@ assert.equal((await nav('b.js', ['shift-g'])).open, 'c.js');
 assert.equal((await nav('b.js', ['g'])).open, 'a.js');
 assert.equal((await nav('a.js', ['j'], { typing: true })).open, 'a.js', 'j types into the commit message');
 assert.equal((await nav('a.js', ['j'], { branchTyping: true })).open, 'a.js', 'and into the new branch name');
+
+// space stages the shown file (or unstages it), r asks to discard it, c goes to the commit message.
+await nav('b.js', ['space']);
+assert.deepEqual(calls, ['--literal-pathspecs add -A -- b.js']);
+await nav('b.js', ['space'], { files: [{ path: 'b.js', staged: true, unstaged: false }] });
+assert.deepEqual(calls, ['--literal-pathspecs restore --staged -- b.js']);
+await nav('b.js', ['r'], { files: [{ path: 'b.js', xy: ' M', staged: false, unstaged: true }], head: 'abc', current: 'main' });
+assert.deepEqual(dialogs.map((d) => [d.action.type, d.action.path, d.action.xy, d.ctx.head, d.ctx.current]), [['discard', 'b.js', ' M', 'abc', 'main']]);
+assert.equal((await nav('b.js', ['c'])).messageFocused, true);
+await nav(null, ['space', 'r']);
+assert.deepEqual([calls, dialogs], [[], []], 'nothing shown: space and r do nothing');
+const typed = await nav('b.js', ['space', 'r', 'c'], { typing: true });
+assert.deepEqual([calls, dialogs, typed.messageFocused], [[], [], undefined], 'typing: the keys are text');
 
 // Commit: the staged files when there are any, else everything.
 await press({ message: 'msg', files: [file(true, false, 'a.js'), file(false, true, 'b.js')] }, (p, cx) => p.commit(cx));

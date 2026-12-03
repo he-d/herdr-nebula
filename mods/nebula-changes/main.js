@@ -26,7 +26,7 @@ export default class Changes extends View {
     if (props()?.view === "graph" || props()?.role) { this.graph = new GitGraph(); this.graph.init(_props, cx); return; }
     this.files = []; this.rows = []; this.diffWidth = 0; this.message = ""; this.handle = cx.focus_handle();
     this.listScroll = ScrollHandle.new();
-    this.input = InputState.new({ placeholder: "Commit message" });
+    this.input = InputState.new({ placeholder: "Commit message (c)" });
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim());
       this.message = this.input.value();
@@ -157,13 +157,20 @@ export default class Changes extends View {
     cx.notify();
   }
 
-  // Esc leaves the commit message, then the panel. j/k, arrows, g/G move through the files,
-  // unless a field (commit message, new branch) has the keys.
+  // Esc leaves the commit message, then the panel. Unless a field (commit message, new branch)
+  // has the keys: j/k, arrows, g/G move through the files; on the shown file, space stages or
+  // unstages it and r discards its changes (after the confirm); c goes to the commit message.
   onKey(e, cx) {
+    const k = e.keystroke, file = this.files.find((f) => f.path === this.open);
     if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.notify(); }
     else if (e.key === "escape") leave();
+    else if (this.typing || this.branchTyping) return;
+    else if (k === "space" && file) this.toggleStage(file, cx);
+    else if (k === "r" && file) this.discard(file);
+    // After the key is done, or its "c" would land in the field.
+    else if (k === "c" && this.root) cx.spawn(async (cx) => { await cx.sleep(30); this.input.focus(); cx.notify(); });
     else {
-      const next = this.typing || this.branchTyping ? null : step(e, this.files.map((f) => f.path), this.open);
+      const next = step(e, this.files.map((f) => f.path), this.open);
       if (next === null) return;
       this.select(next, cx);
     }
@@ -316,7 +323,7 @@ export default class Changes extends View {
   // own press, so clicking it doesn't also open the file's diff.
   stageBox(f, t) {
     const mark = f.staged ? (f.unstaged ? "partial" : "staged") : null, on = Boolean(this.root) && !this.busy && !this.loading;
-    const tip = f.conflict ? "Mark as resolved (stage)" : !f.unstaged ? "Unstage" : f.staged ? "Stage the rest (partly staged)" : "Stage";
+    const tip = (f.conflict ? "Mark as resolved (stage)" : !f.unstaged ? "Unstage" : f.staged ? "Stage the rest (partly staged)" : "Stage") + " · space";
     return div().id(`stage-${f.path}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).border_1()
       .border_color(mark ? t.accent : t.foreground + "40").text_color(t.accent).tooltip(tip).accessibility_label(tip)
       .when(Boolean(mark), (e) => e.bg(t.accent + "26").child(svg(`mods/nebula-changes/${mark}.svg`).size(12)))
@@ -330,7 +337,7 @@ export default class Changes extends View {
     const shown = !f.conflict && (this.overRow === f.path || this.open === f.path) && Boolean(this.root) && !this.busy && !this.loading;
     return div().w(20).h(20).flex_none().flex().items_center().justify_center()
       .when(shown, (e) => e.child(div().id(`discard-${f.path}`).p(3).rounded(4).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.text_color(t.ansi1).bg(t.foreground + "14")).tooltip(f.xy === "??" ? "Delete this untracked file" : "Discard changes")
+        .hover((s) => s.text_color(t.ansi1).bg(t.foreground + "14")).tooltip(f.xy === "??" ? "Delete this untracked file · r" : "Discard changes · r")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.discard(f); })
         .child(svg("mods/nebula-changes/graph/icons/revert.svg").size(14))));
