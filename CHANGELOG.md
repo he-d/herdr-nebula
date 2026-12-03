@@ -18,4 +18,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Opening Files, Changes, DevOps or GitHub with the mouse left the keyboard in the terminal; now it goes to the panel, as with the section keys, and back to the terminal when the panel is closed.
+- Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.

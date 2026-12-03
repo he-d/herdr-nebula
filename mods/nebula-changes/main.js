@@ -3,8 +3,8 @@ import { fileAppearance, gitStatus, stageState, statusColor } from "./appearance
 import { diffRows, splitRows, SPLIT_MIN } from "./diff.js";
 import GitGraph from "./graph/main.js";
 import { openDialog } from "./graph/act.js";
-import { takeFocus, leave, fade } from "./section.js";
-import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
+import { takeFocus, leave, fade, step } from "./section.js";
+import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared } from "herdr";
 
 function location() {
@@ -25,6 +25,7 @@ export default class Changes extends View {
     // graph's menus and dialogs come back here with props.role.
     if (props()?.view === "graph" || props()?.role) { this.graph = new GitGraph(); this.graph.init(_props, cx); return; }
     this.files = []; this.rows = []; this.diffWidth = 0; this.message = ""; this.handle = cx.focus_handle();
+    this.listScroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: "Commit message" });
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim());
@@ -154,6 +155,26 @@ export default class Changes extends View {
       cx.notify();
     });
     cx.notify();
+  }
+
+  // Esc leaves the commit message, then the panel. j/k, arrows, g/G move through the files,
+  // unless a field (commit message, new branch) has the keys.
+  onKey(e, cx) {
+    if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.notify(); }
+    else if (e.key === "escape") leave();
+    else {
+      const next = this.typing || this.branchTyping ? null : step(e, this.files.map((f) => f.path), this.open);
+      if (next === null) return;
+      this.select(next, cx);
+    }
+    cx.stop_propagation();
+  }
+
+  // The file whose diff shows; the list scrolls to keep it in view.
+  select(path, cx) {
+    if (path !== this.open) this.pick(path, cx);
+    const at = this.files.findIndex((f) => f.path === path);
+    if (at >= 0) this.listScroll?.scroll_to_item(at);
   }
 
   // The staged files, as git commits them; with nothing staged, every change.
@@ -383,10 +404,7 @@ export default class Changes extends View {
       .on_mouse_move((e, cx) => this.moveDrag(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endDrag(cx))
       .on_hover((hovered, cx) => { if (!hovered) this.endDrag(cx); })
-      .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
-        else if (e.key === "escape") { leave(); cx.stop_propagation(); }
-      })
+      .on_key_down((e, cx) => this.onKey(e, cx))
       // Graph sits where the graph's back button does, so the two toggle in place.
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(graph), (e) => e.child(headButton("changes-graph", "Graph", false, () => run("layout.select", { stack: "changes", child: graph }), "mods/nebula-changes/graph.svg", "Show the commit graph")))
@@ -398,7 +416,7 @@ export default class Changes extends View {
       .when(Boolean(this.root), (e) => e.child(this.syncRow(t)))
       .when(Boolean(this.root && this.branches), (e) => e.child(this.branchList(t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).p(8).on_size_change((size) => { this.bodyH = size.height / (settings().zoom ?? 1); })
-        .child(v_flex().id("changes-list").flex_none().h(listH).overflow_y_scrollbar().p(6).rounded(6).bg(t.chrome).children(this.files.map((f) => {
+        .child(v_flex().id("changes-list").flex_none().h(listH).overflow_y_scrollbar().track_scroll(this.listScroll).p(6).rounded(6).bg(t.chrome).children(this.files.map((f) => {
           const parts = f.path.split("/"), name = parts.pop();
           return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().relative().when(this.open === f.path, (e) => e.bg(t.foreground + "2e")).hover((s) => s.bg(this.open === f.path ? t.foreground + "2e" : t.foreground + "14")).on_click((_e, cx) => this.pick(f.path, cx))
             .when(this.open === f.path, (e) => e.child(div().absolute().left_0().top_0().bottom_0().w(2).bg(t.accent)))

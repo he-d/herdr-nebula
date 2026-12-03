@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { diffRows, splitRows, SPLIT_MIN } from '../mods/nebula-changes/diff.js';
+// step() from the shared section helpers, without their herdr imports.
+const sectionSource = await readFile(new URL('../ui/section.js', import.meta.url), 'utf8');
+const { step } = Function('shared', 'setShared', 'focused', 'panes', 'run', sectionSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { step };')(() => null, () => {}, () => null, () => [], () => {});
 
 const source = await readFile(new URL('../mods/nebula-changes/main.js', import.meta.url), 'utf8');
 const calls = [];
@@ -8,7 +11,7 @@ let failOn = null;
 const refs = 'refs/heads/main\nrefs/heads/feat\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/fix/x\n';
 const element = new Proxy({}, { get: () => () => element });
 const dependencies = {
-  diffRows, splitRows, SPLIT_MIN,
+  diffRows, splitRows, SPLIT_MIN, step,
   View: class {}, div: () => element, image: () => element, svg: () => element, v_flex: () => element, h_flex: () => element,
   InputState: { new: () => ({ on() {}, value: () => '', set_value() {} }) }, Input: { new: () => element }, Scrollbar: { vertical: () => element },
   v_virtual_list: () => element, spaces: () => [{ active: true, folder: '/repo' }], focused: () => ({}), panes: () => [],
@@ -63,6 +66,25 @@ await press({ hasHead: true }, (p, cx) => p.unstageAll(cx));
 assert.deepEqual(calls, ['restore --staged -- .']);
 await press({ hasHead: false }, (p, cx) => p.unstageAll(cx));
 assert.deepEqual(calls, ['rm --cached -r -q -- .']);
+
+// Keys: j/k, arrows and g/G move through the files and show the diff; not while typing.
+const three = ['a.js', 'b.js', 'c.js'].map((path) => ({ path, staged: false, unstaged: true }));
+const key = (k) => ({ key: k, keystroke: k });
+const nav = async (open, keys, setup = {}) => {
+  const panel = new Changes();
+  const cx = { spawn: (fn) => fn(cx), notify() {}, stop_propagation() { this.stopped = true; } };
+  Object.assign(panel, { root: '/repo', context: JSON.stringify({ cwd: '/repo', on: null }), files: three, open, rows: [], hasHead: true }, setup);
+  for (const k of keys) panel.onKey(key(k), cx);
+  return panel;
+};
+assert.equal((await nav(null, ['j'])).open, 'a.js', 'j with nothing open: the first file');
+assert.equal((await nav('a.js', ['j', 'j'])).open, 'c.js');
+assert.equal((await nav('c.js', ['j'])).open, 'c.js', 'stays on the last');
+assert.equal((await nav('c.js', ['k', 'up'])).open, 'a.js');
+assert.equal((await nav('b.js', ['shift-g'])).open, 'c.js');
+assert.equal((await nav('b.js', ['g'])).open, 'a.js');
+assert.equal((await nav('a.js', ['j'], { typing: true })).open, 'a.js', 'j types into the commit message');
+assert.equal((await nav('a.js', ['j'], { branchTyping: true })).open, 'a.js', 'and into the new branch name');
 
 // Commit: the staged files when there are any, else everything.
 await press({ message: 'msg', files: [file(true, false, 'a.js'), file(false, true, 'b.js')] }, (p, cx) => p.commit(cx));

@@ -8,7 +8,10 @@ import { renderPaneHeader } from "./pane.js";
 import { spaces, panes, terminals, props, run, openOverlay, theme, shared, setShared, layout, exec, readTextFile, home, appHome, nextCommand, notify, settings } from "herdr";
 import { resumeCommand, argvOf } from "./reopen.js";
 import { jump } from "./jump.js";
-import { OPTIONAL_PANELS, panelShown } from "./section.js";
+import { OPTIONAL_PANELS, panelShown, requestFocus, leave } from "./section.js";
+
+// The side panel's views that take the keyboard (ui/section.js targets).
+const FOCUSABLE = ["files", "changes", "devops", "github"];
 
 // The last closed tabs (newest last), kept across restarts for ctrl-alt-shift-t.
 const CLOSED = "nebula-tabs.closed";
@@ -250,9 +253,12 @@ export default class Tabs extends View {
       return h_flex().id(`panel-${id}`).h_full().px(12).gap(6).flex_none().items_center().rounded(6).border_l(1).border_color(t.border)
         .text_size(12).bg(on ? sel : idle).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(on ? sel : hov)).on_mouse_down("left", stop)
+        // As the section keys (alt-f, alt-g, alt-d): the panel that opens takes the keyboard, and
+        // closing it hands the keyboard back to the terminal.
         .on_click(() => {
-          if (on) run("layout.hide", { id: "panel" });
-          else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+          if (on) { run("layout.hide", { id: "panel" }); leave(); return; }
+          run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" });
+          if (FOCUSABLE.includes(id)) requestFocus(id);
         }).child(svg(icon).size(14)).child(label);
     };
     return h_flex().id("tab-strip").size_full().min_w(0).gap(0).items_center().bg(t.chrome).rounded(8).on_size_change(measure("strip"))
