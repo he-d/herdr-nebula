@@ -1,5 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { fileAppearance, gitStatus, stageState, statusColor } from "./appearance.js";
+import { diffRows, splitRows, SPLIT_MIN } from "./diff.js";
 import GitGraph from "./graph/main.js";
 import { openDialog } from "./graph/act.js";
 import { takeFocus, leave, fade } from "./section.js";
@@ -17,20 +18,6 @@ const key = () => JSON.stringify(location());
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
-
-// Numbers each diff line once, so a frame only draws the rows on screen.
-function diffRows(lines) {
-  let old = 0, next = 0;
-  return lines.map((line) => {
-    const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
-    if (match) { old = +match[1]; next = +match[2]; return { kind: "@", text: line }; }
-    const kind = line[0];
-    if (kind === "-") return { kind, number: old++, text: line.slice(1) || " " };
-    if (kind === "+") return { kind, number: next++, text: line.slice(1) || " " };
-    if (kind === " ") { old++; return { kind, number: next++, text: line.slice(1) || " " }; }
-    return { kind: "", text: line };
-  });
-}
 
 export default class Changes extends View {
   init(_props, cx) {
@@ -337,6 +324,20 @@ export default class Changes extends View {
       .child(line(div().flex_1().min_w(0)).text_color(kind === "+" ? t.ansi2 : kind === "-" ? t.ansi1 : t.foreground).child(text));
   }
 
+  // Side by side: removed lines on the left, added ones on the right, context on both, a blank side
+  // faintly shaded. Unwrapped, each side cuts its own long lines; wrapped, the taller side sets the
+  // row's height. Hunk headers and git's notes span both sides.
+  splitRow(pair, t, wrap) {
+    if (!("left" in pair)) return this.diffRow(pair, t, wrap);
+    const line = (el) => wrap ? el.min_h(20).whitespace_normal() : el.h(20).truncate();
+    const side = (cell) => h_flex().flex_1().min_w(0).gap(8).when(wrap, (e) => e.items_start()).when(!wrap, (e) => e.h(20))
+      .when(cell?.kind === "+", (e) => e.bg(t.ansi2 + "18")).when(cell?.kind === "-", (e) => e.bg(t.ansi1 + "18")).when(!cell, (e) => e.bg(t.foreground + "06"))
+      .child(div().w(30).flex_none().text_right().text_color(t.dim).child(cell ? String(cell.number) : ""))
+      .child(line(div().flex_1().min_w(0)).text_color(cell?.kind === "+" ? t.ansi2 : cell?.kind === "-" ? t.ansi1 : t.foreground).child(cell?.text ?? ""));
+    return h_flex().w_full().flex_none().items_stretch().when(wrap, (e) => e.min_h(20)).when(!wrap, (e) => e.h(20))
+      .child(side(pair.left)).child(div().w(1).flex_none().bg(t.border)).child(side(pair.right));
+  }
+
   // Pointer moves come in window units; element sizes are units times the zoom.
   moveDrag(e, cx) {
     const d = this.drag;
@@ -365,6 +366,13 @@ export default class Changes extends View {
     const t = theme(), add =this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     const wrap = shared("nebula-changes.wrap") === true, graph = props()?.graph;
+    // Split asks for two sides; they show only while the diff area is wide enough (this.wide, from
+    // its size), else the diff stays in one column until the panel is dragged wider.
+    const split = shared("nebula-changes.split") === true, sideBySide = split && this.wide === true;
+    if (sideBySide && this.pairsOf !== this.rows) { this.pairs = splitRows(this.rows); this.pairsOf = this.rows; }
+    const splitTip = !split ? `Show the diff side by side (when it is at least ${SPLIT_MIN}px wide)`
+      : sideBySide ? "Side by side; click for one column"
+      : `Side by side needs the diff ${SPLIT_MIN}px wide: drag the panel wider. One column until then.`;
     const listH = this.listH ?? Math.min(200, Math.max(44, this.files.length * 28 + 12));
     const headButton = (id, label, on, onClick, icon, tip) => h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().border_1().cursor_pointer().text_size(11)
       .border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted).hover((s) => s.text_color(t.foreground)).on_click(onClick)
@@ -383,6 +391,7 @@ export default class Changes extends View {
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(graph), (e) => e.child(headButton("changes-graph", "Graph", false, () => run("layout.select", { stack: "changes", child: graph }), "mods/nebula-changes/graph.svg", "Show the commit graph")))
         .child(headButton("changes-wrap", "Wrap", wrap, () => setShared("nebula-changes.wrap", !wrap), null, wrap ? "Long diff lines wrap; click to keep them on one line" : "Wrap long diff lines instead of cutting them off"))
+        .child(headButton("changes-split-view", "Split", split, () => setShared("nebula-changes.split", !split), null, splitTip))
         .child(div().text_size(11).text_color(t.muted).child("CHANGES"))
         .child(div().px(5).py(1).rounded(6).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
         .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
@@ -412,8 +421,17 @@ export default class Changes extends View {
           .child(div().w_full().h(1).when(Boolean(this.drag), (e) => e.bg(t.accent)))
           .hover((s) => s.bg(t.border)))
         .child(div().id("changes-diff-container").flex_1().min_h(0).relative().rounded(6).overflow_hidden().font_family(settings().font_family ?? "JetBrains Mono").text_size(11)
-          .when(wrap, (e) => e.child(v_flex().id("changes-diff-wrap").size_full().overflow_y_scrollbar().children(this.rows.map((row) => this.diffRow(row, t, true)))))
-          .when(!wrap, (e) => e.child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
+          .on_size_change((size, cx) => {
+            const wide = size.width / (settings().zoom ?? 1) >= SPLIT_MIN;
+            if (wide !== this.wide) { this.wide = wide; cx.notify(); }
+          })
+          .when(wrap && sideBySide, (e) => e.child(v_flex().id("changes-diff-wrap-split").size_full().overflow_y_scrollbar().children(this.pairs.map((pair) => this.splitRow(pair, t, true)))))
+          .when(!wrap && sideBySide, (e) => e.child(div().id("changes-diff-split-box").size_full()
+            .child(this.pairs.length ? v_virtual_list("changes-diff-split", this.pairs.length, 20, (i) => String(i),
+              (range) => this.pairs.slice(range.start, range.end).map((pair) => this.splitRow(pair, t, false))).size_full() : div()))
+            .when(this.pairs.length > 0, (el) => el.child(Scrollbar.vertical("changes-diff-split").viewport_from_layout().absolute().inset_0())))
+          .when(wrap && !sideBySide, (e) => e.child(v_flex().id("changes-diff-wrap").size_full().overflow_y_scrollbar().children(this.rows.map((row) => this.diffRow(row, t, true)))))
+          .when(!wrap && !sideBySide, (e) => e.child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
             .child(div().w_full().min_w(this.diffWidth).h_full().child(this.rows.length ? v_virtual_list("changes-diff", this.rows.length, 20, (i) => String(i),
               (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, false))).size_full() : div())))
             .when(this.rows.length > 0, el => el.child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())))

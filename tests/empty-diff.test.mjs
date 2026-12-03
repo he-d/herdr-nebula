@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { diffRows, splitRows, SPLIT_MIN } from '../mods/nebula-changes/diff.js';
 
 const source = await readFile(new URL('../mods/nebula-changes/main.js', import.meta.url), 'utf8');
 let virtualLists = 0;
 const element = new Proxy({}, { get: (_target, name) => name === 'when' ? (condition, apply) => condition ? apply(element) : element : () => element });
 const builder = () => element;
 const dependencies = {
+  diffRows, splitRows, SPLIT_MIN,
   View: class {}, div: builder, svg: builder, v_flex: builder, h_flex: builder,
   Input: { new: builder }, Scrollbar: { vertical: builder },
   v_virtual_list: () => { virtualLists++; return element; },

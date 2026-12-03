@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { diffRows, splitRows, SPLIT_MIN } from '../mods/nebula-changes/diff.js';
 
 const source = await readFile(new URL('../mods/nebula-changes/main.js', import.meta.url), 'utf8');
 const calls = [];
@@ -7,6 +8,7 @@ let failOn = null;
 const refs = 'refs/heads/main\nrefs/heads/feat\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/fix/x\n';
 const element = new Proxy({}, { get: () => () => element });
 const dependencies = {
+  diffRows, splitRows, SPLIT_MIN,
   View: class {}, div: () => element, image: () => element, svg: () => element, v_flex: () => element, h_flex: () => element,
   InputState: { new: () => ({ on() {}, value: () => '', set_value() {} }) }, Input: { new: () => element }, Scrollbar: { vertical: () => element },
   v_virtual_list: () => element, spaces: () => [{ active: true, folder: '/repo' }], focused: () => ({}), panes: () => [],
