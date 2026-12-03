@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
 
 - The closing effect also plays when you close the space you are looking at (after confirming); then the whole space closes. Another space still closes at once, and Settings → Look → Closing effect switches it off with the rest.
@@ -34,5 +36,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.
 
-[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/he-d/herdr-nebula/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/he-d/herdr-nebula/releases/tag/v1.0.0
