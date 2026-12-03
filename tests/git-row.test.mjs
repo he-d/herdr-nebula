@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { diffRows, splitRows, SPLIT_MIN } from '../mods/nebula-changes/diff.js';
+import { parseStatus } from '../mods/nebula-changes/status.js';
 // step() from the shared section helpers, without their herdr imports.
 const sectionSource = await readFile(new URL('../ui/section.js', import.meta.url), 'utf8');
 const { step } = Function('shared', 'setShared', 'focused', 'panes', 'run', sectionSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { step };')(() => null, () => {}, () => null, () => [], () => {});
@@ -12,14 +13,20 @@ let failOn = null;
 const refs = 'refs/heads/main\nrefs/heads/feat\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/fix/x\n';
 const element = new Proxy({}, { get: () => () => element });
 const dependencies = {
-  diffRows, splitRows, SPLIT_MIN, step, openDialog: (action, ctx) => dialogs.push({ action, ctx }),
+  diffRows, splitRows, SPLIT_MIN, parseStatus, step, openDialog: (action, ctx) => dialogs.push({ action, ctx }),
   View: class {}, div: () => element, image: () => element, svg: () => element, v_flex: () => element, h_flex: () => element,
   InputState: { new: () => ({ on() {}, value: () => '', set_value() {} }) }, Input: { new: () => element }, Scrollbar: { vertical: () => element },
   v_virtual_list: () => element, spaces: () => [{ active: true, folder: '/repo' }], focused: () => ({}), panes: () => [],
-  exec: async (cmd, args) => { calls.push(args.join(' ')); return { code: args[0] === failOn ? 1 : 0, stdout: args.includes('for-each-ref') ? refs : '', stderr: `${args[0]} broke` }; },
-  readTextFile: async () => null, watchFolder: async () => {}, theme: () => ({}), settings: () => ({}),
+  exec: async (cmd, args, options) => {
+    if (gitImpl) return gitImpl(args, options);
+    calls.push(args.join(' ')); return { code: args[0] === failOn ? 1 : 0, stdout: args.includes('for-each-ref') ? refs : '', stderr: `${args[0]} broke` };
+  },
+  readTextFile: async () => null, watchFolder: () => new Promise(() => {}), theme: () => ({}), settings: () => ({}),
   fileAppearance: () => ({ icon: '_file' }), gitStatus: () => 'M', statusColor: () => '#ffffff',
+  stageState: (xy) => ({ staged: xy[0] !== ' ' && xy[0] !== '?', unstaged: xy[1] !== ' ', conflict: false }),
 };
+// A test can stand in for git (args, options) => result; null: the recording stub above.
+let gitImpl = null;
 const body = source.replace(/^import .*;\n/gm, '').replace('export default class', 'return class');
 const Changes = Function(...Object.keys(dependencies), body)(...Object.values(dependencies));
 
@@ -74,7 +81,7 @@ const key = (k) => ({ key: k, keystroke: k });
 const nav = async (open, keys, setup = {}) => {
   const panel = new Changes(), tasks = [];
   const cx = { spawn: (fn) => tasks.push(fn(cx)), sleep: async () => {}, notify() {}, stop_propagation() { this.stopped = true; } };
-  Object.assign(panel, { root: '/repo', context: JSON.stringify({ cwd: '/repo', on: null }), files: three, open, rows: [], hasHead: true,
+  Object.assign(panel, { root: '/repo', context: JSON.stringify({ cwd: '/repo', on: null }), files: three.map((f) => ({ ...f })), open, rows: [], hasHead: true,
     refresh() {}, input: { focus() { panel.messageFocused = true; } } }, setup);
   calls.length = 0; dialogs.length = 0;
   for (const k of keys) panel.onKey(key(k), cx);
@@ -102,6 +109,51 @@ await nav(null, ['space', 'r']);
 assert.deepEqual([calls, dialogs], [[], []], 'nothing shown: space and r do nothing');
 const typed = await nav('b.js', ['space', 'r', 'c'], { typing: true });
 assert.deepEqual([calls, dialogs, typed.messageFocused], [[], [], undefined], 'typing: the keys are text');
+
+// Staging shows at once and queues: space, space on one file stages it, then unstages it again,
+// both in order, instead of dropping the second key while the first runs.
+{
+  const panel = await nav('b.js', ['space', 'space']);
+  assert.deepEqual(calls, ['--literal-pathspecs add -A -- b.js', '--literal-pathspecs restore --staged -- b.js']);
+  assert.deepEqual([panel.files[1].staged, panel.files[1].unstaged, panel.busy], [false, true, false]);
+  const quick = new Changes(), cx = { spawn() {}, notify() {} };
+  Object.assign(quick, { root: '/repo', context: JSON.stringify({ cwd: '/repo', on: null }), files: three.map((f) => ({ ...f })), hasHead: true });
+  quick.toggleStage(quick.files[0], cx);
+  assert.deepEqual([quick.files[0].staged, quick.files[0].unstaged], [true, false], 'the box is checked before git answers');
+}
+
+// A refresh that read the repository before a stage finished doesn't undo the box: its result
+// is thrown away and a fresh refresh follows.
+{
+  // git status --porcelain=v2 --branch -z: unstaged before the add, staged after it.
+  const v2 = (xy) => ['# branch.oid abc', '# branch.head main', `1 ${xy} N... 100644 100644 100644 abc abc a.js`, ''].join('\x00');
+  let status = v2('.M'), statusCalls = 0, openGate;
+  const gate = new Promise((resolve) => { openGate = resolve; });
+  gitImpl = async (args) => {
+    if (args.includes('status')) { statusCalls++; const now = status; if (statusCalls === 1) await gate; return { code: 0, stdout: now, stderr: '' }; }
+    if (args.includes('add')) { status = v2('M.'); return { code: 0, stdout: '', stderr: '' }; }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const panel = new Changes(), tasks = [], seen = [];
+  let toggled = false;
+  // Every redraw after the click: what the box showed then.
+  const cx = { spawn: (fn) => tasks.push(fn(cx)), sleep: async () => {}, notify() { if (toggled) seen.push(panel.files[0]?.staged); } };
+  const context = JSON.stringify({ cwd: '/repo', on: null });
+  // watched: the folder watch counts as running, so no task waits on it forever.
+  Object.assign(panel, { context, root: '/repo', on: null, watched: '/repo', hasHead: true, open: 'a.js', rows: [], message: '', input: { set_value() {} },
+    files: [{ path: 'a.js', xy: ' M', staged: false, unstaged: true }] });
+  panel.refresh(cx);                      // reads ' M a.js' and waits at the gate
+  toggled = true;
+  panel.toggleStage(panel.files[0], cx);  // git add runs meanwhile
+  await new Promise((r) => setTimeout(r, 0));
+  openGate();                             // the first refresh finishes with the old status
+  for (let n = 0; n < tasks.length; n++) await tasks[n];
+  gitImpl = null;
+  assert.equal(statusCalls, 2, 'a second refresh read the repository after the stage');
+  assert.deepEqual([panel.files[0].staged, panel.files[0].unstaged], [true, false]);
+  assert.ok(seen.length > 0 && !seen.includes(false), `the box never went back to unstaged (${seen})`);
+  assert.equal(panel.loading, false);
+}
 
 // Commit: the staged files when there are any, else everything.
 await press({ message: 'msg', files: [file(true, false, 'a.js'), file(false, true, 'b.js')] }, (p, cx) => p.commit(cx));

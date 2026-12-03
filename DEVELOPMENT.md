@@ -27,6 +27,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Commit graph table, header, Manygit list | `mods/nebula-changes/graph/graph.js` |
 | Git commands, parsing, menus, dialogs | `mods/nebula-changes/graph/git.js` |
 | Changes view: diff, wrap, split, branches, staging, commit | `mods/nebula-changes/main.js` |
+| Branch, upstream, stashes and changed files from one `git status --porcelain=v2` | `mods/nebula-changes/status.js` (`parseStatus`) |
 | Diff rows and their side-by-side pairs, Split's minimum width | `mods/nebula-changes/diff.js` (`diffRows`, `splitRows`, `SPLIT_MIN`) |
 | Staged / unstaged / conflict from `git status` XY | `mods/nebula-changes/appearance.js` (`stageState`) |
 | Discard one file: confirm text and git commands | `mods/nebula-changes/graph/git.js` (`dialogFor`, `commandsFor` case `discard`) |

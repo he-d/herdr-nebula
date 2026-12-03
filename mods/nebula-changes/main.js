@@ -1,11 +1,12 @@
 import { View, div, image, svg } from "gpui-kit";
 import { fileAppearance, gitStatus, stageState, statusColor } from "./appearance.js";
 import { diffRows, splitRows, SPLIT_MIN } from "./diff.js";
+import { parseStatus } from "./status.js";
 import GitGraph from "./graph/main.js";
 import { openDialog } from "./graph/act.js";
 import { takeFocus, leave, fade, step } from "./section.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared, layout, window } from "herdr";
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -42,7 +43,9 @@ export default class Changes extends View {
     this.branchInput.on("focus", (_e, cx) => { this.branchTyping = true; cx.notify(); });
     this.branchInput.on("blur", (_e, cx) => { this.branchTyping = false; cx.notify(); });
     this.refresh(cx);
-    cx.timer.every(10000, (cx) => this.refresh(cx));
+    // Changes on disk come through the folder watch at once; this catches what it misses. Hidden,
+    // nothing is read until the view shows again.
+    cx.timer.every(5000, (cx) => this.poll(cx));
   }
 
   watch(root, cx) {
@@ -52,32 +55,68 @@ export default class Changes extends View {
       try {
         while (this.watched === root) {
           await watchFolder(root);
-          if (this.watched === root) this.refresh(cx);
+          if (this.watched === root) this.poll(cx);
         }
       } catch { this.watched = null; }
     });
   }
 
+  // Whether this view is on screen: the window is visible and the side panel is open on Changes
+  // (not on the graph). Outside this layout's panel it counts as shown.
+  shown() {
+    if (window()?.visible === false) return false;
+    const node = (n, id) => n?.id === id ? n : (n?.children ?? []).reduce((hit, c) => hit ?? node(c, id), null);
+    const root = layout(), panel = node(root, "panel");
+    if (!panel) return true;
+    return !panel.hidden && node(root, "panel-body")?.active === "changes" && node(root, "changes")?.active !== "git-graph";
+  }
+
+  // The timer and the folder watch: a refresh now while shown, else one when the view shows again.
+  poll(cx) {
+    if (this.shown()) this.refresh(cx);
+    else this.stale = true;
+  }
+
+  // One look at the repository. Every git call is a process start, and on some machines (Windows
+  // with a virus scanner) each takes from a fifth of a second to over a second, so a refresh is
+  // three calls side by side, and the repository's root is only asked for again when the folder
+  // changes. A refresh asked for while one runs follows right
+  // after it; one that read the repository before a stage, unstage or discard finished is thrown
+  // away for a fresh one, so it can't undo what the boxes already show.
   refresh(cx) {
-    if (this.loading || this.busy) return;
+    if (this.busy) return; // the action refreshes when it is done
+    if (this.loading) { this.again = true; return; }
     const { cwd, on } = location(), context = key();
     if (context !== this.context) {
       this.context = context; this.root = null; this.files = []; this.open = null; this.sync = null;
       this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.closed = false; this.limited = false; this.branches = null;
     }
     if (!cwd) return;
-    this.loading = true;
+    this.loading = true; this.again = false;
+    const acted = this.acted ?? 0;
     cx.spawn(async (cx) => {
       try {
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-        if (key() !== context) return;
-        if (top.code !== 0) { this.root = null; this.files = []; this.sync = null; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
-        const root = top.stdout.trim(), git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
-        const status = await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
-        if (status.code !== 0) throw new Error(status.stderr);
-        const head = await git(["rev-parse", "--verify", "HEAD"]);
+        let root = this.root;
+        if (!root) {
+          const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
+          if (key() !== context) return;
+          if (top.code !== 0) { this.root = null; this.files = []; this.sync = null; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
+          root = top.stdout.trim();
+        }
+        const git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
+        // Three processes side by side: the status with branch, upstream and stashes (status.js),
+        // the line counts, and the shown file's diff, as the file was a moment ago.
+        const shown = this.open && this.root === root && this.files.find((f) => f.path === this.open);
+        const early = shown && !shown.fresh && this.hasHead ? this.diffOf(shown.path, root, on, true).catch(() => null) : null;
+        const [result, numstat] = await Promise.all([
+          git(["status", "--porcelain=v2", "--branch", "--show-stash", "-z", "--no-renames", "--untracked-files=all"]),
+          git(["diff", "HEAD", "--numstat", "-z", "--no-renames"]),
+        ]);
+        if (result.code !== 0) throw new Error(result.stderr);
+        const st = parseStatus(result.stdout), hasHead = st.head !== null;
         const stats = {};
-        const results = head.code === 0 ? [await git(["diff", "HEAD", "--numstat", "-z", "--no-renames"])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]), await git(["diff", "--numstat", "-z", "--no-renames"])];
+        // Before the first commit there is no HEAD to diff against: staged and unstaged apart.
+        const results = hasHead ? [numstat] : await Promise.all([git(["diff", "--cached", "--numstat", "-z", "--no-renames"]), git(["diff", "--numstat", "-z", "--no-renames"])]);
         for (const result of results) {
           if (result.code !== 0) throw new Error(result.stderr);
           for (const entry of result.stdout.split("\0")) {
@@ -87,39 +126,43 @@ export default class Changes extends View {
             stats[path] = { add: old.add + (Number(a) || 0), del: old.del + (Number(d) || 0), binary: a === "-" };
           }
         }
-        const [branch, counts, stashes] = await Promise.all([
-          git(["symbolic-ref", "--short", "-q", "HEAD"]),
-          git(["rev-list", "--left-right", "--count", "@{upstream}...HEAD"]),
-          git(["stash", "list"]),
-        ]);
-        const [behind, ahead] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-        const sync = { branch: branch.code === 0 ? branch.stdout.trim() : "detached HEAD", upstream: counts.code === 0, behind, ahead, stashes: stashes.stdout.split("\n").filter(Boolean).length };
+        const sync = { branch: st.branch ?? "detached HEAD", upstream: st.upstream, behind: st.behind, ahead: st.ahead, stashes: st.stashes };
         const files = [];
-        const entries = status.stdout.split("\0").filter(Boolean);
-        for (const entry of entries.slice(0, 1000)) {
-          const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
-          const s = gitStatus(xy);
+        for (const { xy, path } of st.entries.slice(0, 1000)) {
           const stat = stats[path] ?? { add: 0, del: 0 };
-          files.push({ path, xy, status: s, fresh, ...stageState(xy), ...stat });
+          files.push({ path, xy, status: gitStatus(xy), fresh: xy === "??", ...stageState(xy), ...stat });
         }
         if (key() !== context) return;
-        this.root = root; this.on = on; this.hasHead = head.code === 0; this.files = files;
+        if ((this.acted ?? 0) !== acted) { this.again = true; return; }
+        this.root = root; this.on = on; this.hasHead = hasHead; this.files = files;
         // What a discard dialog checks is still so when it runs (graph/execute.js).
-        this.head = head.code === 0 ? head.stdout.trim() : null; this.current = branch.code === 0 ? branch.stdout.trim() : null; this.sync = sync; this.limited = entries.length > 1000; this.error = null;
+        this.head = st.head; this.current = st.branch; this.sync = sync; this.limited = st.entries.length > 1000; this.error = null;
         this.watch(root, cx);
         if (this.open && !files.some((f) => f.path === this.open)) { this.open = null; this.setLines([]); }
         // The first file's diff shows until you pick another.
         if (!this.open && !this.closed && files.length) this.open = files[0].path;
         if (this.open) {
-          try { await this.load(this.open, context); }
+          // The diff read alongside the status is used when it is for the same file and still fits.
+          const fits = early && shown.path === this.open && hasHead && !files.find((f) => f.path === this.open)?.fresh;
+          try { await this.load(this.open, context, fits ? early : null); }
           catch { if (key() === context) this.setLines(["Cannot preview this diff (too large or unreadable)"]); }
         }
       } catch (e) { if (key() === context) this.error = String(e); }
-      finally { this.loading = false; cx.notify(); }
+      finally {
+        this.loading = false;
+        if (this.again) this.refresh(cx);
+        cx.notify();
+      }
     });
   }
 
-  async load(path, context) {
+  // One file's diff against HEAD (or the index before the first commit); the path is literal.
+  diffOf(path, root, on, hasHead) {
+    return exec("git", ["--literal-pathspecs", ...READ, "diff", ...(hasHead ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+  }
+
+  // `early`: that diff, already asked for alongside the status.
+  async load(path, context, early = null) {
     const file = this.files.find((f) => f.path === path), root = this.root, on = this.on;
     if (!file) return;
     let lines;
@@ -132,7 +175,7 @@ export default class Changes extends View {
         lines = [`@@ -0,0 +1,${file.add} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 1500).map(l => `+${l}`)];
       }
     } else {
-      const r = await exec("git", [...READ, "diff", ...(this.hasHead ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+      const r = (early ? await early : null) ?? await this.diffOf(path, root, on, this.hasHead);
       if (r.code !== 0) throw new Error(r.stderr);
       const all = r.stdout.replace(/\n$/, "").split("\n"), first = all.findIndex((l) => l.startsWith("@@"));
       lines = first < 0 ? [file.binary ? "Binary file changed" : "No text diff available"] : all.slice(first);
@@ -195,29 +238,47 @@ export default class Changes extends View {
   // One file's box: stages what is left of it, or unstages it once it is fully staged. Before the
   // first commit there is no HEAD to restore the index from, so unstaging takes it out of the index.
   // Paths are literal: a file named like a pathspec (":x", "*.js") is only that file.
+  // The box shows the new state at once; the refresh after git confirms it (or corrects it).
   toggleStage(file, cx) {
-    const path = file.path;
-    if (file.unstaged) this.git(cx, "Stage", [["--literal-pathspecs", "add", "-A", "--", path]]);
-    else this.git(cx, "Unstage", [this.hasHead ? ["--literal-pathspecs", "restore", "--staged", "--", path] : ["--literal-pathspecs", "rm", "--cached", "-q", "--", path]]);
+    if (!this.root || this.context !== key()) return;
+    const path = file.path, stage = file.unstaged;
+    Object.assign(file, stage ? { staged: true, unstaged: false, conflict: false } : { staged: false, unstaged: true });
+    if (stage) this.git(cx, "Stage", [["--literal-pathspecs", "add", "-A", "--", path]], null, { queue: true });
+    else this.git(cx, "Unstage", [this.hasHead ? ["--literal-pathspecs", "restore", "--staged", "--", path] : ["--literal-pathspecs", "rm", "--cached", "-q", "--", path]], null, { queue: true });
   }
 
   // Every change to one file, staged or not, after the graph's red confirm dialog (it runs the git
   // commands and refuses if HEAD or the branch moved meanwhile). Conflicts are resolved, not discarded.
   discard(file) {
-    if (!this.root || this.busy || this.loading || file.conflict) return;
+    if (!this.root || this.busy || file.conflict) return;
     openDialog({ type: "discard", path: file.path, xy: file.xy, hasHead: this.hasHead }, { root: this.root, on: this.on, head: this.head, current: this.current });
   }
 
-  stageAll(cx) { this.git(cx, "Stage all", [["add", "-A"]]); }
+  stageAll(cx) {
+    if (!this.root || this.context !== key()) return;
+    for (const f of this.files) Object.assign(f, { staged: true, unstaged: false, conflict: false });
+    this.git(cx, "Stage all", [["add", "-A"]], null, { queue: true });
+  }
 
-  unstageAll(cx) { this.git(cx, "Unstage all", [this.hasHead ? ["restore", "--staged", "--", "."] : ["rm", "--cached", "-r", "-q", "--", "."]]); }
+  unstageAll(cx) {
+    if (!this.root || this.context !== key()) return;
+    for (const f of this.files) if (f.staged) Object.assign(f, { staged: false, unstaged: true });
+    this.git(cx, "Unstage all", [this.hasHead ? ["restore", "--staged", "--", "."] : ["rm", "--cached", "-r", "-q", "--", "."]], null, { queue: true });
+  }
 
-  // Runs git commands in order for one button; the first failure stops the rest and shows in the note.
-  git(cx, name, steps, done) {
-    if (!this.root || this.busy || this.loading || this.context !== key()) return;
-    const root = this.root, on = this.on, context = this.context;
-    this.busy = name; this.note = null;
+  // Runs git commands in order for one button; the first failure stops the rest and shows in the
+  // note. Staging (`queue`) waits its turn behind what runs, so space, j, space in quick
+  // succession all count; any other button is ignored while something runs. Each action makes
+  // a refresh that is still reading the repository throw its result away (`acted`).
+  git(cx, name, steps, done, { queue = false } = {}) {
+    if (!this.root || this.context !== key() || (this.busy && !queue)) return;
+    const root = this.root, on = this.on, context = this.context, previous = this.queue ?? Promise.resolve();
+    let release;
+    const mine = this.queue = new Promise((resolve) => { release = resolve; });
+    this.busy = name; this.note = null; this.acted = (this.acted ?? 0) + 1;
     cx.spawn(async (cx) => {
+      await previous;
+      this.busy = name;
       try {
         for (const args of steps) {
           const r = await exec("git", args, { cwd: root, on });
@@ -225,7 +286,12 @@ export default class Changes extends View {
         }
         if (key() === context) done?.();
       } catch (e) { if (key() === context) this.note = `${name} failed: ${e.message ?? e}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally {
+        this.acted = (this.acted ?? 0) + 1;
+        release();
+        if (this.queue === mine) { this.queue = null; this.busy = false; this.refresh(cx); }
+        cx.notify();
+      }
     });
     cx.notify();
   }
@@ -284,13 +350,13 @@ export default class Changes extends View {
       .when(!this.branches.length, (e) => e.child(div().px(12).py(4).text_size(12).text_color(t.dim).child("Loading branches…")))
       .children(this.branches.map((name) => h_flex().id(`branch-${name}`).h(26).flex_none().px(12).gap(8).items_center().text_size(12)
         .text_color(name === current ? t.accent : t.foreground)
-        .when(name !== current && !this.busy && !this.loading, (e) => e.cursor_pointer().hover((s) => s.bg(t.foreground + "14")).on_click((_e, cx) => this.switchTo(name, cx)))
+        .when(name !== current && !this.busy, (e) => e.cursor_pointer().hover((s) => s.bg(t.foreground + "14")).on_click((_e, cx) => this.switchTo(name, cx)))
         .child(div().w(10).flex_none().child(name === current ? "•" : ""))
         .child(div().flex_1().min_w(0).truncate().child(name))));
   }
 
   syncButton(t, name, icon, tip, onClick, { enabled = true, count = 0, arrow = "", color } = {}) {
-    const on = enabled && Boolean(this.root) && !this.busy && !this.loading;
+    const on = enabled && Boolean(this.root) && !this.busy;
     return h_flex().id(`git-${name}`).h(28).px(7).gap(4).items_center().flex_none().rounded(6).border_1().border_color(t.background)
       .bg(count > 0 ? color + "1f" : t.foreground + "0a")
       .tooltip(tip).accessibility_label(count > 0 ? `${tip}, ${count} ${arrow === "↓" ? "behind" : "ahead"}` : tip)
@@ -306,7 +372,7 @@ export default class Changes extends View {
     return h_flex().h(40).flex_none().px(10).gap(6).items_center().border_b(1).border_color(t.border)
       .child(h_flex().id("git-branch").flex_1().min_w(0).h(28).gap(6).items_center().cursor_pointer().tooltip("Switch branch")
         .text_color(this.branches ? t.foreground : t.muted).hover((st) => st.text_color(t.foreground))
-        .when(!this.busy && !this.loading, (e) => e.on_click((_e, cx) => this.toggleBranches(cx)))
+        .when(!this.busy, (e) => e.on_click((_e, cx) => this.toggleBranches(cx)))
         .child(svg("mods/nebula-changes/branch.svg").size(14).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().text_size(12).child(s ? `${s.branch}${s.upstream ? "" : " · no upstream"}` : ""))
         .child(svg("mods/nebula-changes/chevron-down.svg").size(12).flex_none().text_color(t.muted)))
@@ -322,7 +388,7 @@ export default class Changes extends View {
   // A file's stage box: empty (not staged), a dash (partly staged), a check (staged). It takes its
   // own press, so clicking it doesn't also open the file's diff.
   stageBox(f, t) {
-    const mark = f.staged ? (f.unstaged ? "partial" : "staged") : null, on = Boolean(this.root) && !this.busy && !this.loading;
+    const mark = f.staged ? (f.unstaged ? "partial" : "staged") : null, on = Boolean(this.root);
     const tip = (f.conflict ? "Mark as resolved (stage)" : !f.unstaged ? "Unstage" : f.staged ? "Stage the rest (partly staged)" : "Stage") + " · space";
     return div().id(`stage-${f.path}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).border_1()
       .border_color(mark ? t.accent : t.foreground + "40").text_color(t.accent).tooltip(tip).accessibility_label(tip)
@@ -334,7 +400,7 @@ export default class Changes extends View {
 
   // The row's last 20px: a discard button while the row is hovered or open, so the numbers don't move.
   discardSlot(f, t) {
-    const shown = !f.conflict && (this.overRow === f.path || this.open === f.path) && Boolean(this.root) && !this.busy && !this.loading;
+    const shown = !f.conflict && (this.overRow === f.path || this.open === f.path) && Boolean(this.root) && !this.busy;
     return div().w(20).h(20).flex_none().flex().items_center().justify_center()
       .when(shown, (e) => e.child(div().id(`discard-${f.path}`).p(3).rounded(4).text_color(t.dim).cursor_pointer()
         .hover((s) => s.text_color(t.ansi1).bg(t.foreground + "14")).tooltip(f.xy === "??" ? "Delete this untracked file · r" : "Discard changes · r")
@@ -386,13 +452,14 @@ export default class Changes extends View {
   render(cx) {
     if (this.graph) return this.graph.render(cx);
     if (key() !== this.context) this.refresh(cx);
+    if (this.stale && this.shown()) { this.stale = false; this.refresh(cx); }
     // The graph's dialogs (a discard) say when they changed the repository.
     const changed = shared("nebula-changes.graph.changed") ?? null;
     if (changed !== (this.graphChanged ?? null)) { this.graphChanged = changed; this.refresh(cx); }
     // alt-g (keys.json) asks for the keyboard, and again closes the panel; Esc gives it back to the terminal.
     takeFocus(this, "changes", cx, () => this.handle.focus(), () => this.handle.is_focused() || this.typing || this.branchTyping);
     const t = theme(), add =this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
-    const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
+    const enabled = Boolean(this.message.trim() && this.root && !this.busy);
     const wrap = shared("nebula-changes.wrap") === true, graph = props()?.graph;
     // Split asks for two sides; they show only while the diff area is wide enough (this.wide, from
     // its size), else the diff stays in one column until the panel is dragged wider.
