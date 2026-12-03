@@ -5,6 +5,13 @@ export function gitStatus(xy) {
   return xy.trim() ? "M" : null;
 }
 
+// What `git status` XY says about the index: X is the staged side, Y the work tree's ("??":
+// untracked, nothing staged). An unmerged pair is a conflict; staging it marks it resolved.
+export function stageState(xy) {
+  if (xy.includes("U") || xy === "AA" || xy === "DD") return { staged: false, unstaged: true, conflict: true };
+  return { staged: xy[0] !== " " && xy[0] !== "?", unstaged: xy[1] !== " ", conflict: false };
+}
+
 export function statusColor(status, t) {
   return t[{ A: "ansi2", M: "ansi3", D: "ansi1", U: "ansi5" }[status] ?? "foreground"];
 }

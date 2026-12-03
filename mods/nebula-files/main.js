@@ -4,6 +4,7 @@ import { fileAppearance, folderAppearance, gitStatus, statusColor } from "./appe
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, nextCommand } from "herdr";
 import { takeFocus, leave, fade, step } from "./section.js";
+import { windowsListing } from "./listing.js";
 
 function location() {
   const space = spaces().find(s => s.active), f = focused();
@@ -19,7 +20,7 @@ const PREVIEW_LIMIT = 400000;
 
 async function directory(path, on) {
   if (!on && window()?.platform === "windows") {
-    const r = await exec("powershell", ["-NoProfile", "-Command", "& { param($p) @(Get-ChildItem -LiteralPath $p -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; dir=($_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) } }) | ConvertTo-Json -Compress }", path]);
+    const r = await exec("powershell", windowsListing(path));
     if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
     const result = JSON.parse(r.stdout || "[]");
     return Array.isArray(result) ? result : [result];

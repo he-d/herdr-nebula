@@ -1,6 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
-import { fileAppearance, gitStatus, statusColor } from "./appearance.js";
+import { fileAppearance, gitStatus, stageState, statusColor } from "./appearance.js";
 import GitGraph from "./graph/main.js";
+import { openDialog } from "./graph/act.js";
 import { takeFocus, leave, fade } from "./section.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared } from "herdr";
@@ -111,10 +112,12 @@ export default class Changes extends View {
           const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
           const s = gitStatus(xy);
           const stat = stats[path] ?? { add: 0, del: 0 };
-          files.push({ path, status: s, fresh, ...stat });
+          files.push({ path, xy, status: s, fresh, ...stageState(xy), ...stat });
         }
         if (key() !== context) return;
-        this.root = root; this.on = on; this.hasHead = head.code === 0; this.files = files; this.sync = sync; this.limited = entries.length > 1000; this.error = null;
+        this.root = root; this.on = on; this.hasHead = head.code === 0; this.files = files;
+        // What a discard dialog checks is still so when it runs (graph/execute.js).
+        this.head = head.code === 0 ? head.stdout.trim() : null; this.current = branch.code === 0 ? branch.stdout.trim() : null; this.sync = sync; this.limited = entries.length > 1000; this.error = null;
         this.watch(root, cx);
         if (this.open && !files.some((f) => f.path === this.open)) { this.open = null; this.setLines([]); }
         // The first file's diff shows until you pick another.
@@ -166,11 +169,33 @@ export default class Changes extends View {
     cx.notify();
   }
 
+  // The staged files, as git commits them; with nothing staged, every change.
   commit(cx) {
     if (!this.message.trim()) return;
     const message = this.message.trim();
-    this.git(cx, "Commit", [["add", "-A"], ["commit", "-m", message]], () => { this.message = ""; this.input.set_value(""); });
+    const steps = this.files.some((f) => f.staged) ? [["commit", "-m", message]] : [["add", "-A"], ["commit", "-m", message]];
+    this.git(cx, "Commit", steps, () => { this.message = ""; this.input.set_value(""); });
   }
+
+  // One file's box: stages what is left of it, or unstages it once it is fully staged. Before the
+  // first commit there is no HEAD to restore the index from, so unstaging takes it out of the index.
+  // Paths are literal: a file named like a pathspec (":x", "*.js") is only that file.
+  toggleStage(file, cx) {
+    const path = file.path;
+    if (file.unstaged) this.git(cx, "Stage", [["--literal-pathspecs", "add", "-A", "--", path]]);
+    else this.git(cx, "Unstage", [this.hasHead ? ["--literal-pathspecs", "restore", "--staged", "--", path] : ["--literal-pathspecs", "rm", "--cached", "-q", "--", path]]);
+  }
+
+  // Every change to one file, staged or not, after the graph's red confirm dialog (it runs the git
+  // commands and refuses if HEAD or the branch moved meanwhile). Conflicts are resolved, not discarded.
+  discard(file) {
+    if (!this.root || this.busy || this.loading || file.conflict) return;
+    openDialog({ type: "discard", path: file.path, xy: file.xy, hasHead: this.hasHead }, { root: this.root, on: this.on, head: this.head, current: this.current });
+  }
+
+  stageAll(cx) { this.git(cx, "Stage all", [["add", "-A"]]); }
+
+  unstageAll(cx) { this.git(cx, "Unstage all", [this.hasHead ? ["restore", "--staged", "--", "."] : ["rm", "--cached", "-r", "-q", "--", "."]]); }
 
   // Runs git commands in order for one button; the first failure stops the rest and shows in the note.
   git(cx, name, steps, done) {
@@ -273,8 +298,34 @@ export default class Changes extends View {
       .child(this.syncButton(t, "Fetch", "fetch", "Fetch from remote", (cx) => this.git(cx, "Fetch", [["fetch", "--prune"]])))
       .child(this.syncButton(t, "Pull", "pull", "Pull (fast-forward only)", (cx) => this.git(cx, "Pull", [["pull", "--ff-only"]]), { enabled: Boolean(s?.upstream), count: s?.behind, arrow: "↓", color: t.ansi3 }))
       .child(this.syncButton(t, "Push", "push", s?.upstream ? "Push commits" : "Push and set upstream to origin", (cx) => this.push(cx), { enabled: s?.branch !== "detached HEAD", count: s?.ahead, arrow: "↑", color: t.ansi4 }))
+      .child(this.syncButton(t, "Stage all", "stage", "Stage all changes", (cx) => this.stageAll(cx), { enabled: this.files.some((f) => f.unstaged) }))
+      .child(this.syncButton(t, "Unstage all", "unstage", "Unstage all", (cx) => this.unstageAll(cx), { enabled: this.files.some((f) => f.staged) }))
       .child(this.syncButton(t, "Stash", "stash", "Stash all changes", (cx) => this.git(cx, "Stash", [["stash", "push", "-u"]]), { enabled: this.files.length > 0 }))
       .child(this.syncButton(t, "Pop", "unstash", s?.stashes ? `Pop latest stash (${s.stashes} saved)` : "Pop stash (none saved)", (cx) => this.git(cx, "Pop", [["stash", "pop"]]), { enabled: Boolean(s?.stashes) }));
+  }
+
+  // A file's stage box: empty (not staged), a dash (partly staged), a check (staged). It takes its
+  // own press, so clicking it doesn't also open the file's diff.
+  stageBox(f, t) {
+    const mark = f.staged ? (f.unstaged ? "partial" : "staged") : null, on = Boolean(this.root) && !this.busy && !this.loading;
+    const tip = f.conflict ? "Mark as resolved (stage)" : !f.unstaged ? "Unstage" : f.staged ? "Stage the rest (partly staged)" : "Stage";
+    return div().id(`stage-${f.path}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).border_1()
+      .border_color(mark ? t.accent : t.foreground + "40").text_color(t.accent).tooltip(tip).accessibility_label(tip)
+      .when(Boolean(mark), (e) => e.bg(t.accent + "26").child(svg(`mods/nebula-changes/${mark}.svg`).size(12)))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .when(on, (e) => e.cursor_pointer().hover((s) => s.border_color(t.accent)).on_click((_e, cx) => { cx.stop_propagation(); this.toggleStage(f, cx); }))
+      .when(!on, (e) => e.opacity(0.45));
+  }
+
+  // The row's last 20px: a discard button while the row is hovered or open, so the numbers don't move.
+  discardSlot(f, t) {
+    const shown = !f.conflict && (this.overRow === f.path || this.open === f.path) && Boolean(this.root) && !this.busy && !this.loading;
+    return div().w(20).h(20).flex_none().flex().items_center().justify_center()
+      .when(shown, (e) => e.child(div().id(`discard-${f.path}`).p(3).rounded(4).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.text_color(t.ansi1).bg(t.foreground + "14")).tooltip(f.xy === "??" ? "Delete this untracked file" : "Discard changes")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.discard(f); })
+        .child(svg("mods/nebula-changes/graph/icons/revert.svg").size(14))));
   }
 
   // Wrapped rows grow to fit their text; unwrapped ones stay one 20px line.
@@ -306,14 +357,18 @@ export default class Changes extends View {
   render(cx) {
     if (this.graph) return this.graph.render(cx);
     if (key() !== this.context) this.refresh(cx);
+    // The graph's dialogs (a discard) say when they changed the repository.
+    const changed = shared("nebula-changes.graph.changed") ?? null;
+    if (changed !== (this.graphChanged ?? null)) { this.graphChanged = changed; this.refresh(cx); }
     // alt-g (keys.json) asks for the keyboard, and again closes the panel; Esc gives it back to the terminal.
     takeFocus(this, "changes", cx, () => this.handle.focus(), () => this.handle.is_focused() || this.typing || this.branchTyping);
     const t = theme(), add =this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     const wrap = shared("nebula-changes.wrap") === true, graph = props()?.graph;
     const listH = this.listH ?? Math.min(200, Math.max(44, this.files.length * 28 + 12));
-    const headButton = (id, label, on, onClick, icon) => h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().border_1().cursor_pointer().text_size(11)
+    const headButton = (id, label, on, onClick, icon, tip) => h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().border_1().cursor_pointer().text_size(11)
       .border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted).hover((s) => s.text_color(t.foreground)).on_click(onClick)
+      .when(Boolean(tip), (e) => e.tooltip(tip))
       .when(Boolean(icon), (e) => e.child(svg(icon).size(12))).child(label);
     return fade(v_flex().id("changes").track_focus(this.handle), this.typing || this.branchTyping)
       .size_full().min_h(0).rounded(8).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
@@ -326,8 +381,8 @@ export default class Changes extends View {
       })
       // Graph sits where the graph's back button does, so the two toggle in place.
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .when(Boolean(graph), (e) => e.child(headButton("changes-graph", "Graph", false, () => run("layout.select", { stack: "changes", child: graph }), "mods/nebula-changes/graph.svg")))
-        .child(headButton("changes-wrap", "Wrap", wrap, () => setShared("nebula-changes.wrap", !wrap)))
+        .when(Boolean(graph), (e) => e.child(headButton("changes-graph", "Graph", false, () => run("layout.select", { stack: "changes", child: graph }), "mods/nebula-changes/graph.svg", "Show the commit graph")))
+        .child(headButton("changes-wrap", "Wrap", wrap, () => setShared("nebula-changes.wrap", !wrap), null, wrap ? "Long diff lines wrap; click to keep them on one line" : "Wrap long diff lines instead of cutting them off"))
         .child(div().text_size(11).text_color(t.muted).child("CHANGES"))
         .child(div().px(5).py(1).rounded(6).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
         .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
@@ -338,10 +393,13 @@ export default class Changes extends View {
           const parts = f.path.split("/"), name = parts.pop();
           return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().relative().when(this.open === f.path, (e) => e.bg(t.foreground + "2e")).hover((s) => s.bg(this.open === f.path ? t.foreground + "2e" : t.foreground + "14")).on_click((_e, cx) => this.pick(f.path, cx))
             .when(this.open === f.path, (e) => e.child(div().absolute().left_0().top_0().bottom_0().w(2).bg(t.accent)))
+            .child(this.stageBox(f, t))
             .child(div().w(14).text_size(11).text_color(statusColor(f.status, t)).child(f.status))
             .child(image(`mods/nebula-changes/icons/${fileAppearance(name).icon}.svg`).size(16).flex_none())
             .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().text_color(statusColor(f.status, t)).child(name)))
-            .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
+            .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)))
+            .on_hover((hovered, cx) => { const was = this.overRow; this.overRow = hovered ? f.path : was === f.path ? null : was; if (was !== this.overRow) cx.notify(); })
+            .child(this.discardSlot(f, t));
         })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
         .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
         // The gap between list and diff is the drag handle; a double-click fits the list to its files again.
@@ -364,6 +422,6 @@ export default class Changes extends View {
       .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
       .child(h_flex().flex_none().p(10).gap(8)
         .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
-        .child(div().id("commit").h(32).px(14).flex().items_center().rounded(6).bg(enabled ? t.accent : t.foreground + "0a").text_color(enabled ? t.background : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : "Commit")));
+        .child(div().id("commit").h(32).px(14).flex().items_center().rounded(6).bg(enabled ? t.accent : t.foreground + "0a").text_color(enabled ? t.background : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).tooltip(this.files.some((f) => f.staged) ? "Commit the staged files" : "Commit all changes").on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : "Commit")));
   }
 }

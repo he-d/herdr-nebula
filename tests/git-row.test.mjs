@@ -45,4 +45,27 @@ assert.deepEqual(panel.branches, ['main', 'feat', 'fix/x'], 'local first, remote
 await press({}, (p, cx) => p.switchTo('fix/x', cx));
 assert.deepEqual(calls, ['switch fix/x']);
 
-console.log('Git runner stops at the first failure; Push picks -u origin HEAD only without an upstream');
+// Staging: a file's box stages what is left of it, or unstages a fully staged file.
+const file = (staged, unstaged, path = ':odd name.js') => ({ path, staged, unstaged, conflict: false });
+await press({ hasHead: true }, (p, cx) => p.toggleStage(file(false, true), cx));
+assert.deepEqual(calls, ['--literal-pathspecs add -A -- :odd name.js'], 'stage one file, its path taken literally');
+await press({ hasHead: true }, (p, cx) => p.toggleStage(file(true, true), cx));
+assert.deepEqual(calls, ['--literal-pathspecs add -A -- :odd name.js'], 'a partly staged file stages the rest');
+await press({ hasHead: true }, (p, cx) => p.toggleStage(file(true, false), cx));
+assert.deepEqual(calls, ['--literal-pathspecs restore --staged -- :odd name.js'], 'unstage from HEAD');
+await press({ hasHead: false }, (p, cx) => p.toggleStage(file(true, false), cx));
+assert.deepEqual(calls, ['--literal-pathspecs rm --cached -q -- :odd name.js'], 'before the first commit: out of the index');
+await press({}, (p, cx) => p.stageAll(cx));
+assert.deepEqual(calls, ['add -A']);
+await press({ hasHead: true }, (p, cx) => p.unstageAll(cx));
+assert.deepEqual(calls, ['restore --staged -- .']);
+await press({ hasHead: false }, (p, cx) => p.unstageAll(cx));
+assert.deepEqual(calls, ['rm --cached -r -q -- .']);
+
+// Commit: the staged files when there are any, else everything.
+await press({ message: 'msg', files: [file(true, false, 'a.js'), file(false, true, 'b.js')] }, (p, cx) => p.commit(cx));
+assert.deepEqual(calls, ['commit -m msg'], 'only what is staged');
+await press({ message: 'msg', files: [file(false, true, 'b.js')] }, (p, cx) => p.commit(cx));
+assert.deepEqual(calls, ['add -A', 'commit -m msg'], 'nothing staged: all of it');
+
+console.log('Git runner stops at the first failure; Push picks -u origin HEAD only without an upstream; staging, and committing what is staged');

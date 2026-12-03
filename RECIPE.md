@@ -34,6 +34,7 @@ Top to bottom, left to right. Sizes are logical px at zoom 1. Colors are the def
 - **Black hole, closing a tab** (1000 ms, `TAB_MS`): closing the tab on screen (`ctrl-shift-w`, the tab's ×, the palette's or a menu's Close tab) plays it inside the tab's area only, the chrome untouched: the wallpaper stays, the hole fades in at the area's middle (three quarters of its short side) with the galaxy already turning, takes that tab's text the same way, collapses and flashes; then the tab is closed by the usual safe close and the copy fades (180 ms) once the tab is gone. A tab that is not on screen closes at once, as do panes and spaces.
 - **Skipping it**: any key (not the still-held one that started it) or mouse button ends the effect and closes at once. `alt-f4` and the taskbar never play it.
 - **Agent status**, **tabs**, **reopen closed tab**, **Git panel and graph**: as implemented in `nebula-agents`, `nebula-tabs` and `nebula-changes`, with rounded corners.
+- **Staging** (Changes): each file row starts with a 16px box, 4px radius: empty with a faint border (nothing staged), a check on an accent tint (fully staged), a dash (partly staged). A click on the box stages what is left of the file (`git --literal-pathspecs add -A -- <path>`), or unstages a fully staged one (`restore --staged`; before the first commit `rm --cached`), without opening its diff; a conflicted file's box marks it resolved. The sync row has `+` Stage all (`add -A`) and `−` Unstage all (`restore --staged -- .`) before Stash and Pop, each dimmed when there is nothing to do. Commit commits the staged files; with nothing staged it runs `add -A` first, as before. The row's last 20px hold a discard button (Lucide undo arrow, `t.dim`, red on hover) while the row is hovered or open, not on conflicts: it opens the graph's red confirm dialog (`openDialog({type: "discard", path, xy, hasHead}, {root, on, head, current})`), which runs `git --literal-pathspecs clean -f` for an untracked file, `rm -f` for a new one (or any before the first commit) and `restore --source=HEAD --staged --worktree` for the rest, refuses if HEAD or the branch moved, and toasts "Discarded changes to <path>"; the Changes view refreshes on `nebula-changes.graph.changed`. `Wrap` (tooltip: wrap long diff lines) breaks long diff lines instead of cutting them.
 
 ## Built from
 
@@ -62,6 +63,8 @@ Top to bottom, left to right. Sizes are logical px at zoom 1. Colors are the def
 - The palette has one key, `ctrl-shift-p`: `super-space` is taken by Windows (input language).
 - The self-update stays off while `REPO` in `mods/nebula-bar/update.js` is empty.
 
+- Windows' `powershell -Command` joins all its arguments into one script, so a folder passed as its own argument splits at its first space (`Get-ChildItem: path …\Acme not found`). `nebula-files` puts the folder into the script as a single-quoted literal (`'` and the typographic single quotes doubled) and sets `[Console]::OutputEncoding` to UTF-8, or names with umlauts come back garbled.
+
 ## Done when
 
 - `npm test` shows no failures beyond the platform's known set (on Windows: the 17 tests that need Linux).
@@ -70,6 +73,9 @@ Top to bottom, left to right. Sizes are logical px at zoom 1. Colors are the def
 - The tab strip's right end shows Files and Changes side by side, also outside a Git repository.
 - With a terminal focused, the spaces and agents tiles are at half strength. `alt-s` lights the spaces tile and outlines the current space; `Esc` gives the keyboard back to the terminal and the tile fades again.
 - `alt-f` opens Files with a lit tree, and `alt-f` again closes the panel; `e` on a file, a change and `ctrl-s` writes it; changing the file elsewhere first makes the save offer Reload and Overwrite.
+- On Windows, Files lists a folder whose path has spaces, an apostrophe, umlauts or CJK characters.
+- In Changes, a file's box stages it (check) and unstages it again; with one file staged, Commit commits only that file; `+`/`−` stage and unstage all.
+- Discarding a modified file brings back its committed version, an untracked one is deleted, and `a[1].js` leaves `a1.js` alone.
 - `ctrl-shift-p` opens the palette with the Nebula group first, and its rows show the `alt-*` keys.
 - `alt-s`, `j`, `Enter` switches to the next space and leaves the keyboard in its terminal.
 - In a repository with an Azure Repos remote (and `az login` done), DevOps lists that project's work items assigned to the signed-in person in the five open states changed in the last 30 days, newest first, and none in other states or assigned to others; a click shows the item below the list with its text and comments, and a double-click opens it in the browser. Outside such a repository it says there is no project.

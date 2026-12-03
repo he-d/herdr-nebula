@@ -261,8 +261,25 @@ export function dialogFor(action, ctx) {
       choice: { id: "mode", label: "Mode", value: "mixed", options: [
         { value: "mixed", label: "Mixed", detail: "Unstage everything, keep the changes" },
         { value: "hard", label: "Hard", detail: "Discard every change to tracked files", danger: true }] } };
+    // One file from the Changes view: { path, xy (its `git status` pair), hasHead }.
+    case "discard": return { title: "Discard changes", confirm: "Discard", danger: true, detail: a.xy === "??"
+      ? `Delete ${a.path}? Git doesn't track it, so it can't be brought back.`
+      : `Discard every change to ${a.path}, staged or not? ${newFile(a) ? "It is new, so it is deleted." : "It goes back to its last committed version."} This can't be undone.` };
     default: return null;
   }
+}
+
+// A file only the index knows: added (or added with intent), or anything before the first commit.
+const newFile = (a) => !a.hasHead || a.xy.includes("A");
+const conflicted = (xy) => xy.includes("U") || xy === "AA" || xy === "DD";
+
+// Back to HEAD for one file, staged and unstaged alike: an untracked file is deleted, a new one
+// leaves the index and the disk, any other gets HEAD's version in both. Paths are literal.
+function discardCommands(a) {
+  const L = "--literal-pathspecs";
+  if (a.xy === "??") return [[L, "clean", "-f", "-q", "--", a.path]];
+  if (newFile(a)) return [[L, "rm", "-f", "-q", "--", a.path]];
+  return [[L, "restore", "--source=HEAD", "--staged", "--worktree", "--", a.path]];
 }
 
 export function dialogHeight(spec) {
@@ -308,6 +325,8 @@ export function commandsFor(a, v = {}, ctx = {}) {
   if (a.type === "reset" && !["soft", "mixed", "hard"].includes(v.mode)) throw new Error("Invalid reset mode");
   if (a.type === "resetUncommitted" && !["mixed", "hard"].includes(v.mode)) throw new Error("Invalid reset mode");
   if (a.type === "commit" && !String(v.message ?? "").trim()) throw new Error("Empty commit message");
+  if (a.type === "discard" && (typeof a.path !== "string" || !a.path || typeof a.xy !== "string" || a.xy.length !== 2)) throw new Error("Invalid file");
+  if (a.type === "discard" && conflicted(a.xy)) throw new Error("Resolve the conflict first");
   const name = String(v.name ?? "").trim(), message = String(v.message ?? "").trim();
   switch (a.type) {
     case "checkout": return [["checkout", a.name]];
@@ -332,6 +351,7 @@ export function commandsFor(a, v = {}, ctx = {}) {
     case "pull": return [["pull", "--ff-only", "--quiet"]];
     case "stash": return [["stash", "push", ...(v.untracked ? ["--include-untracked"] : []), ...(message ? ["-m", message] : [])]];
     case "resetUncommitted": return [["reset", `--${v.mode}`, "HEAD"]];
+    case "discard": return discardCommands(a);
     case "fetch": return [["fetch", "--all"]];
     default: throw new Error("Unknown Git action");
   }
@@ -360,6 +380,7 @@ export function doneText(a, v = {}) {
     case "pull": return `Pulled ${a.upstream}`;
     case "stash": return "Stashed uncommitted changes";
     case "resetUncommitted": return `Reset uncommitted changes (${v.mode})`;
+    case "discard": return `Discarded changes to ${a.path}`;
     case "fetch": return "Fetched";
     default: return "Done";
   }

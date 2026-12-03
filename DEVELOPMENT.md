@@ -26,7 +26,10 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Command palette, its Nebula group | `mods/nebula-palette/main.js` |
 | Commit graph table, header, Manygit list | `mods/nebula-changes/graph/graph.js` |
 | Git commands, parsing, menus, dialogs | `mods/nebula-changes/graph/git.js` |
-| Changes view: diff, wrap, split, branches, commit | `mods/nebula-changes/main.js` |
+| Changes view: diff, wrap, split, branches, staging, commit | `mods/nebula-changes/main.js` |
+| Staged / unstaged / conflict from `git status` XY | `mods/nebula-changes/appearance.js` (`stageState`) |
+| Discard one file: confirm text and git commands | `mods/nebula-changes/graph/git.js` (`dialogFor`, `commandsFor` case `discard`) |
+| Files: listing a Windows folder (PowerShell quoting) | `mods/nebula-files/listing.js` |
 | Settings state, persistence, machine actions | `mods/nebula-settings/main.js` |
 | Layout, theme, appearance, font pickers | `mods/nebula-settings/look.js` |
 | Settings buttons, rows, toggles, steppers | `mods/nebula-settings/controls.js` |
