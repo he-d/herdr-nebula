@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Changes: the sync row's buttons have Kanagawa colours instead of grey: Fetch orange, Pull blue, Push green, PR violet, Stage/Unstage aqua, Stash/Pop yellow.
 - Changes: Commit commits only the staged files when there are any; with nothing staged it still commits every change.
 
 ### Fixed

@@ -21,6 +21,8 @@ const key = () => JSON.stringify(location());
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const DISCARD = "nebula-changes.discard";
+// Kanagawa's surimiOrange for Fetch: the theme has no orange of its own (no ANSI slot).
+const ORANGE = "#ffa066";
 // A web page in the default browser; only http(s).
 function openUrl(url) {
   if (!/^https?:\/\//i.test(url)) return;
@@ -408,15 +410,17 @@ export default class Changes extends View {
         .child(div().flex_1().min_w(0).truncate().child(name))));
   }
 
-  syncButton(t, name, icon, tip, onClick, { enabled = true, count = 0, arrow = "", color } = {}) {
+  // A sync row button: its icon in its own Kanagawa colour (`tint`), dimmed while it can't run; a
+  // count (behind/ahead) tints the button too. Hover tints it lightly.
+  syncButton(t, name, icon, tip, onClick, { enabled = true, count = 0, arrow = "", tint = t.foreground } = {}) {
     const on = enabled && Boolean(this.root) && !this.busy;
     return h_flex().id(`git-${name}`).h(28).px(7).gap(4).items_center().flex_none().rounded(6).border_1().border_color(t.background)
-      .bg(count > 0 ? color + "1f" : t.foreground + "0a")
+      .bg(count > 0 ? tint + "1f" : t.foreground + "0a")
       .tooltip(tip).accessibility_label(count > 0 ? `${tip}, ${count} ${arrow === "↓" ? "behind" : "ahead"}` : tip)
-      .when(on, (e) => e.cursor_pointer().hover((s) => s.bg(t.foreground + "14").border_color(t.foreground + "40")).on_click((_e, cx) => onClick(cx)))
+      .when(on, (e) => e.cursor_pointer().hover((s) => s.bg(tint + "24").border_color(tint + "66")).on_click((_e, cx) => onClick(cx)))
       .when(!on, (e) => e.opacity(0.45))
-      .child(svg(`mods/nebula-changes/${icon}.svg`).size(14).text_color(count > 0 ? color : t.foreground))
-      .when(count > 0, (e) => e.child(div().text_size(11).font_semibold().text_color(color).child(`${arrow}${count}`)))
+      .child(svg(`mods/nebula-changes/${icon}.svg`).size(14).text_color(tint))
+      .when(count > 0, (e) => e.child(div().text_size(11).font_semibold().text_color(tint).child(`${arrow}${count}`)))
       .when(this.busy === name, (e) => e.child(div().text_size(11).text_color(t.muted).child("…")));
   }
 
@@ -429,14 +433,14 @@ export default class Changes extends View {
         .child(svg("mods/nebula-changes/branch.svg").size(14).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().text_size(12).child(s ? `${s.branch}${s.upstream ? "" : " · no upstream"}` : ""))
         .child(svg("mods/nebula-changes/chevron-down.svg").size(12).flex_none().text_color(t.muted)))
-      .child(this.syncButton(t, "Fetch", "fetch", "Fetch from remote", (cx) => this.git(cx, "Fetch", [["fetch", "--prune"]])))
-      .child(this.syncButton(t, "Pull", "pull", "Pull (fast-forward only)", (cx) => this.git(cx, "Pull", [["pull", "--ff-only"]]), { enabled: Boolean(s?.upstream), count: s?.behind, arrow: "↓", color: t.ansi3 }))
-      .child(this.syncButton(t, "Push", "push", s?.upstream ? "Push commits" : "Push and set upstream to origin", (cx) => this.push(cx), { enabled: s?.branch !== "detached HEAD", count: s?.ahead, arrow: "↑", color: t.ansi4 }))
-      .child(this.syncButton(t, "PR", "pr", "Create pull request: pushes first, then opens the form on GitHub or Azure DevOps", (cx) => this.createPr(cx), { enabled: Boolean(this.current) }))
-      .child(this.syncButton(t, "Stage all", "stage", "Stage all changes", (cx) => this.stageAll(cx), { enabled: this.files.some((f) => f.unstaged) }))
-      .child(this.syncButton(t, "Unstage all", "unstage", "Unstage all", (cx) => this.unstageAll(cx), { enabled: this.files.some((f) => f.staged) }))
-      .child(this.syncButton(t, "Stash", "stash", "Stash all changes", (cx) => this.git(cx, "Stash", [["stash", "push", "-u"]]), { enabled: this.files.length > 0 }))
-      .child(this.syncButton(t, "Pop", "unstash", s?.stashes ? `Pop latest stash (${s.stashes} saved)` : "Pop stash (none saved)", (cx) => this.git(cx, "Pop", [["stash", "pop"]]), { enabled: Boolean(s?.stashes) }));
+      .child(this.syncButton(t, "Fetch", "fetch", "Fetch from remote", (cx) => this.git(cx, "Fetch", [["fetch", "--prune"]]), { tint: ORANGE }))
+      .child(this.syncButton(t, "Pull", "pull", "Pull (fast-forward only)", (cx) => this.git(cx, "Pull", [["pull", "--ff-only"]]), { enabled: Boolean(s?.upstream), count: s?.behind, arrow: "↓", tint: t.ansi4 }))
+      .child(this.syncButton(t, "Push", "push", s?.upstream ? "Push commits" : "Push and set upstream to origin", (cx) => this.push(cx), { enabled: s?.branch !== "detached HEAD", count: s?.ahead, arrow: "↑", tint: t.ansi10 }))
+      .child(this.syncButton(t, "PR", "pr", "Create pull request: pushes first, then opens the form on GitHub or Azure DevOps", (cx) => this.createPr(cx), { enabled: Boolean(this.current), tint: t.ansi5 }))
+      .child(this.syncButton(t, "Stage all", "stage", "Stage all changes", (cx) => this.stageAll(cx), { enabled: this.files.some((f) => f.unstaged), tint: t.ansi14 }))
+      .child(this.syncButton(t, "Unstage all", "unstage", "Unstage all", (cx) => this.unstageAll(cx), { enabled: this.files.some((f) => f.staged), tint: t.ansi14 }))
+      .child(this.syncButton(t, "Stash", "stash", "Stash all changes", (cx) => this.git(cx, "Stash", [["stash", "push", "-u"]]), { enabled: this.files.length > 0, tint: t.ansi11 }))
+      .child(this.syncButton(t, "Pop", "unstash", s?.stashes ? `Pop latest stash (${s.stashes} saved)` : "Pop stash (none saved)", (cx) => this.git(cx, "Pop", [["stash", "pop"]]), { enabled: Boolean(s?.stashes), tint: t.ansi11 }));
   }
 
   // A file's stage box: empty (not staged), a dash (partly staged), a check (staged). It takes its
