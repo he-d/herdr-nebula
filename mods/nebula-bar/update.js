@@ -2,8 +2,8 @@ import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, no
 
 // The bar keeps the layout up to date with this repo's main: it checks, the person applies it from
 // Mod Manager. Its own clone, apart from any checkout the person works in.
-// Empty: updates are off. Set it to this layout's public repo (https://github.com/<owner>/herdr-nebula.git).
-export const REPO = "";
+// Empty: updates are off. This layout's public repository.
+export const REPO = "https://github.com/he-d/herdr-nebula.git";
 export const RECORD = "nebula-bar.update"; // { sha, layout }: what was applied last
 export const AVAILABLE = "nebula-bar.update-available"; // { sha, mods } while main is ahead of RECORD
 const clone = () => `${home()}/.cache/herdr-nebula`;
@@ -13,9 +13,54 @@ const git = async (args) => {
   const r = await exec("git", args, { timeout: 120000 }).catch(() => null);
   return r?.code === 0 ? r.stdout.trim() : null;
 };
+const windows = () => window()?.platform === "windows";
+
+// Windows has no sh, find, cmp, cp or rm: there the copy and the clone's removal are PowerShell.
+// `powershell -Command` joins all its arguments into one script, so every path goes into the
+// script as a single-quoted literal, where only quote marks need doubling (PowerShell counts the
+// typographic single quotes as quote marks too). .NET does the file work: no wildcards in names,
+// and no cmdlet that may not load (Get-FileHash is a module function Windows PowerShell can't find
+// when PowerShell 7's module path is set, as it is here).
+export const psQuote = (text) => `'${String(text).replace(/['‘’‚‛]/g, "$&$&")}'`;
+const winPath = (path) => String(path).replace(/\//g, "\\");
+export const powershell = (script) => ["-NoProfile", "-NonInteractive", "-Command", script];
+
+// Copies the files under `paths` (relative to `from`) to the same places under `to`, only where
+// they differ (length, then SHA-256), so unchanged mods don't reload. Exit 1 with the reason on
+// stderr when something fails.
+export function windowsCopyScript(from, to, paths) {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    "function Hash($path) { $s = [IO.File]::OpenRead($path); try { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s)) } finally { $s.Dispose() } }",
+    "try {",
+    `  $from = ${psQuote(winPath(from))}; $to = ${psQuote(winPath(to))}`,
+    `  foreach ($p in @(${paths.map((p) => psQuote(winPath(p))).join(", ")})) {`,
+    "    $src = [IO.Path]::Combine($from, $p)",
+    "    if ([IO.Directory]::Exists($src)) { $files = [IO.Directory]::EnumerateFiles($src, '*', [IO.SearchOption]::AllDirectories) }",
+    "    elseif ([IO.File]::Exists($src)) { $files = @($src) } else { continue }",
+    "    foreach ($f in $files) {",
+    "      $dest = [IO.Path]::Combine($to, $f.Substring($from.Length).TrimStart([char]92, [char]47))",
+    "      if ([IO.File]::Exists($dest) -and (New-Object IO.FileInfo $f).Length -eq (New-Object IO.FileInfo $dest).Length -and (Hash $f) -eq (Hash $dest)) { continue }",
+    "      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))",
+    "      [IO.File]::Copy($f, $dest, $true)",
+    "    }",
+    "  }",
+    "} catch { [Console]::Error.Write($_.Exception.Message); exit 1 }",
+  ].join("\n");
+}
+
+// Removes a folder and everything in it. git's object files are read-only, which .NET won't delete,
+// so every file is made writable first.
+export const windowsRemoveScript = (dir) => [
+  `$d = ${psQuote(winPath(dir))}`,
+  "if ([IO.Directory]::Exists($d)) {",
+  "  foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', [IO.SearchOption]::AllDirectories)) { [IO.File]::SetAttributes($f, [IO.FileAttributes]::Normal) }",
+  "  [IO.Directory]::Delete($d, $true)",
+  "}",
+].join("\n");
 
 // Fetches main into the clone and says whether it is ahead: the sidebar's Mods row shows a dot,
-// and Mod Manager marks the layout's mods. Windows has no sh for the copy, so it is left out.
+// and Mod Manager marks the layout's mods.
 // Checks and updates take turns: both use the one clone.
 let queue = Promise.resolve();
 const inTurn = (job) => (queue = queue.catch(() => {}).then(job));
@@ -23,7 +68,7 @@ const inTurn = (job) => (queue = queue.catch(() => {}).then(job));
 export const checkUpdate = () => inTurn(check);
 
 async function check() {
-  if (!REPO || window()?.platform === "windows") return;
+  if (!REPO) return;
   const sha = await fetchMain();
   if (!sha) return;
   const ahead = sha !== shared(RECORD)?.sha;
@@ -38,8 +83,9 @@ async function fetchMain() {
     if ((await git(["-C", dir, "fetch", "-q", "--depth", "1", REPO, "main"])) === null) return null;
     if ((await git(["-C", dir, "reset", "-q", "--hard", "FETCH_HEAD"])) === null) return null;
   } else {
-    await exec("rm", ["-rf", dir]).catch(() => null);
-    if ((await git(["clone", "-q", "--depth", "1", "--branch", "main", REPO, dir])) === null) return null;
+    await (windows() ? exec("powershell", powershell(windowsRemoveScript(dir))) : exec("rm", ["-rf", dir])).catch(() => null);
+    // LF as in the repository, whatever core.autocrlf says, so unchanged files compare equal.
+    if ((await git(["clone", "-q", "-c", "core.autocrlf=false", "--depth", "1", "--branch", "main", REPO, dir])) === null) return null;
   }
   return git(["-C", dir, "rev-parse", "HEAD"]);
 }
@@ -99,14 +145,16 @@ async function copyFiles(dir, paths) {
       fi
     done
   `;
-  const r = await exec("sh", ["-c", script, "sh", dir, appHome(), ...paths]).catch(() => null);
+  const r = await (windows()
+    ? exec("powershell", powershell(windowsCopyScript(dir, appHome(), paths)), { timeout: 120000 })
+    : exec("sh", ["-c", script, "sh", dir, appHome(), ...paths])).catch(() => null);
   return r?.code === 0;
 }
 
 export const applyUpdate = () => inTurn(apply);
 
 async function apply() {
-  if (!REPO || window()?.platform === "windows") return;
+  if (!REPO) return;
   const sha = await fetchMain();
   const blob = sha && (await git(["-C", clone(), "rev-parse", "HEAD:layouts/nebula.json"]));
   if (!blob) {

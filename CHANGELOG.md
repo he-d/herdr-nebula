@@ -5,11 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
 ### Added
 
 - First version: the `nebula` layout, its mods (`mods/nebula-*`), wallpapers, theme, keys and tests, as described in README.md.
 - Changes: stage and unstage each file with its box, Stage all and Unstage all next to Stash; tooltips on Wrap, Graph and Commit.
 - Changes: discard every change to one file (undo arrow on the hovered or open row), after a confirm.
+- Updates on Windows too: the layout's update check and apply copy with PowerShell where there is no `sh`.
 - Changes: a pull request button right of Push. It pushes what isn't pushed yet and opens the create page on GitHub or Azure DevOps (from `origin`) for the current branch.
 - Changes keys: `space` stages or unstages the shown file, `r` discards its changes (after the confirm), `c` goes to the commit message.
 - Changes: `Split` shows the diff side by side when the diff is at least 760px wide, otherwise in one column.
@@ -26,3 +29,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Opening Files, Changes, DevOps or GitHub with the mouse left the keyboard in the terminal; now it goes to the panel, as with the section keys, and back to the terminal when the panel is closed.
 - Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.
+
+[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/he-d/herdr-nebula/releases/tag/v1.0.0

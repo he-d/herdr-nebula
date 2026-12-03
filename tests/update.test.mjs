@@ -23,12 +23,14 @@ const commit = async (repo, files) => {
   return (await execute('git', ['-C', repo, 'rev-parse', 'HEAD'])).stdout.trim();
 };
 
-test('update: main ahead is flagged, applied without losing the person\'s keys, wallpaper or theme', async () => {
-  const root = await mkdtemp(`${tmpdir()}/herdr-update-`);
+// The whole update on one platform: Linux copies with sh, Windows with PowerShell (there in a folder
+// with a space, an apostrophe and an umlaut in its path, as real home folders have).
+async function scenario(platform, prefix) {
+  const root = await mkdtemp(`${tmpdir()}/${prefix}`);
   const repo = `${root}/repo`, app = `${root}/app`;
   const store = {}, notes = [];
   globalThis.updateTest = {
-    home: () => root, appHome: () => app, window: () => ({ platform: 'linux' }),
+    home: () => root, appHome: () => app, window: () => ({ platform }),
     shared: (k) => store[k], setShared: (k, v) => { store[k] = v; }, notify: (n) => notes.push(n),
     readTextFile: (p) => readFile(p, 'utf8').catch(() => null),
     writeTextFile: (p, text) => writeFile(p, text),
@@ -89,4 +91,31 @@ test('update: main ahead is flagged, applied without losing the person\'s keys, 
     delete globalThis.updateTest;
     await rm(root, { recursive: true, force: true });
   }
+}
+
+test('update: main ahead is flagged, applied without losing the person\'s keys, wallpaper or theme', () => scenario('linux', 'herdr-update-'));
+
+test('update on Windows: the same with PowerShell, no sh', { skip: process.platform !== 'win32' }, () => scenario('windows', "herdr update it's \u00fc-"));
+
+test('PowerShell scripts take every path as one literal', async () => {
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(source.replace(/import .* from "herdr";/, 'const { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, notify, window } = {};')).toString('base64')}`);
+  const bs = String.fromCharCode(92); // one backslash, spelled out
+  assert.equal(mod.psQuote(`C:${bs}Users${bs}it's \u2018x\u2019`), `'C:${bs}Users${bs}it''s \u2018\u2018x\u2019\u2019'`);
+  const script = mod.windowsCopyScript('C:/a b/clone', 'C:/app', ['mods/nebula-x', 'layouts/nebula.svg']);
+  assert.ok(script.includes(`$from = 'C:${bs}a b${bs}clone'; $to = 'C:${bs}app'`), 'paths with Windows separators, quoted');
+  assert.ok(script.includes(`@('mods${bs}nebula-x', 'layouts${bs}nebula.svg')`));
+  assert.deepEqual(mod.powershell(script).slice(0, 3), ['-NoProfile', '-NonInteractive', '-Command'], 'the script is one argument after -Command');
+  assert.ok(mod.windowsRemoveScript("C:/x/it's").startsWith(`$d = 'C:${bs}x${bs}it''s'`));
+});
+
+test('PowerShell removes a broken clone, read-only files too', { skip: process.platform !== 'win32' }, async () => {
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(source.replace(/import .* from "herdr";/, 'const { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, notify, window } = {};')).toString('base64')}`);
+  const root = await mkdtemp(`${tmpdir()}/herdr clone it's \u00fc-`);
+  await put(root, { 'clone/.git/objects/ab/cd': 'x', 'clone/a b.txt': 'y' });
+  await execute('attrib', ['+R', `${root}\\clone\\.git\\objects\\ab\\cd`]);
+  try {
+    await execute('powershell', mod.powershell(mod.windowsRemoveScript(`${root}/clone`)));
+    await assert.rejects(stat(`${root}/clone`), 'gone');
+    await execute('powershell', mod.powershell(mod.windowsRemoveScript(`${root}/clone`)));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

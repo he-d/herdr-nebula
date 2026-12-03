@@ -34,18 +34,21 @@ Your terminals and coding agents sit in rounded tiles over a spiral galaxy. The 
 Ask your agent in Herdr:
 
 ```text
-Read ~/.config/herdr-app/AGENTS.md, then add the layout from github.com/<owner>/herdr-nebula.
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/he-d/herdr-nebula
 ```
 
 The agent copies `layouts/nebula.json`, the `mods/nebula-*` folders, `themes/` and `backgrounds/nebula/` into `~/.config/herdr-app` and merges `keys.json`. Your own layout stays; `ctrl-shift-l` switches between layouts.
 
+**Updates.** The layout looks for a newer version of this repository's `main` 10 seconds after Herdr starts and then every 6 hours, on Linux, macOS and Windows. A new one puts a dot on Mods in the sidebar; Mod Manager (`ctrl-shift-m`) shows it, and its Update applies it. New keys are added and the keys you changed stay yours; the layout file is only replaced when the update changed it, and then your wallpaper, theme and title bar choice stay. What changed is in [CHANGELOG.md](CHANGELOG.md). Right after installing, the first check offers an update too, because the layout doesn't know yet which version it has; applying it copies nothing that is already the same and remembers the version.
+
 > [!NOTE]
 > Some mods use the network, run programs or read files outside their folder:
 > - `nebula-spaces`, `nebula-files` and `nebula-changes` run `git` in your folders; the commit graph also runs `find`. `nebula-files` lists folders with PowerShell on Windows and `sh` elsewhere, and writes a file only when you save it.
-> - `nebula-bar` checks once with `sh` whether `setsid`, `ghostty` and `terminal-browser` are there (not on Windows) and only then shows its browser button, which starts Ghostty with `terminal-browser`. Its self-update from this repo is off until `REPO` in `mods/nebula-bar/update.js` names a repository, and never runs on Windows.
+> - `nebula-bar` checks once with `sh` whether `setsid`, `ghostty` and `terminal-browser` are there (not on Windows) and only then shows its browser button, which starts Ghostty with `terminal-browser`. For updates it keeps a clone of this repository's `main` in `~/.cache/herdr-nebula` (`git fetch` from github.com) and copies what changed into `~/.config/herdr-app` (with `sh`, or PowerShell on Windows), only when you apply an update.
 > - `nebula-devops` runs `git remote -v` in the focused folder and `az account get-access-token` (Azure CLI), and sends that token only to `dev.azure.com` (work item types, work items, comments) and `vssps.dev.azure.com` (names of people mentioned in comments). The token and the work items stay in memory; work item type colors are cached in the mod's `localStorage`. It opens links with the system browser.
 > - `nebula-github` runs `git remote -v` in the focused folder and `gh api` (GitHub CLI) to search your issues and pull requests in that repository and read their comments; `gh` signs the calls in, the mod never sees a token. Nothing is stored. It opens links with the system browser.
 > - `nebula-blackhole` (the closing effect) runs `hc get` and `hc read` on the terminals of the tab you see, and `hc connect` through `cmd` or `sh` to read how that tab is split. The text it reads is drawn once and kept only in memory: nothing is written or sent anywhere.
+> - `nebula-changes` opens the create-pull-request page of your repository's host (GitHub or Azure DevOps) in the system browser when you press its pull request button, after a `git push`.
 > - `nebula-mod-manager` searches GitHub (`gh` or the public API) and runs `git`, `gh` and `herdr-app check` when you install a mod.
 
 ## Shortcuts

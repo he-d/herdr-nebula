@@ -19,7 +19,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Section focus, fading, list keys (shared) | `ui/section.js`, then `npm run sync-ui` |
 | Section keys `alt-s/a/f/g/d` (show the section, ask it for the keyboard; again closes the panel) | `mods/nebula-bar/main.js` (`focusSection`) |
 | Wallpaper (desktop picture or the layout's), next-wallpaper command | `mods/nebula-bar/main.js`, `mods/nebula-bar/wallpaper.js` |
-| Self-update from this repo (off while `REPO` is empty) | `mods/nebula-bar/update.js` |
+| Self-update from this repo (`REPO`; on Windows the PowerShell copy and removal) | `mods/nebula-bar/update.js` |
 | Files tree, preview, editor and save | `mods/nebula-files/main.js` |
 | Spaces list | `mods/nebula-spaces/main.js` |
 | Agents list | `mods/nebula-agents/main.js` |
