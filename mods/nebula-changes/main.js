@@ -156,6 +156,9 @@ export default class Changes extends View {
     });
   }
 
+  // A graph role (the discard dialog) going away finishes what it must (the keyboard back).
+  async close(cx) { await this.graph?.close?.(cx); }
+
   // One file's diff against HEAD (or the index before the first commit); the path is literal.
   diffOf(path, root, on, hasHead) {
     return exec("git", ["--literal-pathspecs", ...READ, "diff", ...(hasHead ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
@@ -251,7 +254,7 @@ export default class Changes extends View {
   // commands and refuses if HEAD or the branch moved meanwhile). Conflicts are resolved, not discarded.
   discard(file) {
     if (!this.root || this.busy || file.conflict) return;
-    openDialog({ type: "discard", path: file.path, xy: file.xy, hasHead: this.hasHead }, { root: this.root, on: this.on, head: this.head, current: this.current });
+    openDialog({ type: "discard", path: file.path, xy: file.xy, hasHead: this.hasHead }, { root: this.root, on: this.on, head: this.head, current: this.current, returnTo: "changes" });
   }
 
   stageAll(cx) {
