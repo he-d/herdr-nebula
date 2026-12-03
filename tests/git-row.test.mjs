@@ -2,18 +2,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { diffRows, splitRows, SPLIT_MIN } from '../mods/nebula-changes/diff.js';
 import { parseStatus } from '../mods/nebula-changes/status.js';
+import { discardDetail } from '../mods/nebula-changes/graph/git.js';
 // step() from the shared section helpers, without their herdr imports.
 const sectionSource = await readFile(new URL('../ui/section.js', import.meta.url), 'utf8');
 const { step } = Function('shared', 'setShared', 'focused', 'panes', 'run', sectionSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { step };')(() => null, () => {}, () => null, () => [], () => {});
 
 const source = await readFile(new URL('../mods/nebula-changes/main.js', import.meta.url), 'utf8');
 const calls = [];
-const dialogs = [];
+// The discard confirm: overlays opened, shared state, actions performed.
+const dialogs = [], store = new Map(), performed = [];
 let failOn = null;
 const refs = 'refs/heads/main\nrefs/heads/feat\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/fix/x\n';
 const element = new Proxy({}, { get: () => () => element });
 const dependencies = {
-  diffRows, splitRows, SPLIT_MIN, parseStatus, step, openDialog: (action, ctx) => dialogs.push({ action, ctx }),
+  diffRows, splitRows, SPLIT_MIN, parseStatus, step, discardDetail,
+  openOverlay: (spec) => dialogs.push(spec), shared: (k) => store.get(k), setShared: (k, v) => store.set(k, v),
+  perform: async (action, values, ctx) => { performed.push({ action, ctx }); return { ok: true }; }, nextCommand: () => new Promise(() => {}),
   View: class {}, div: () => element, image: () => element, svg: () => element, v_flex: () => element, h_flex: () => element,
   InputState: { new: () => ({ on() {}, value: () => '', set_value() {} }) }, Input: { new: () => element }, Scrollbar: { vertical: () => element },
   v_virtual_list: () => element, spaces: () => [{ active: true, folder: '/repo' }], focused: () => ({}), panes: () => [],
@@ -102,8 +106,17 @@ await nav('b.js', ['space']);
 assert.deepEqual(calls, ['--literal-pathspecs add -A -- b.js']);
 await nav('b.js', ['space'], { files: [{ path: 'b.js', staged: true, unstaged: false }] });
 assert.deepEqual(calls, ['--literal-pathspecs restore --staged -- b.js']);
-await nav('b.js', ['r'], { files: [{ path: 'b.js', xy: ' M', staged: false, unstaged: true }], head: 'abc', current: 'main' });
-assert.deepEqual(dialogs.map((d) => [d.action.type, d.action.path, d.action.xy, d.ctx.head, d.ctx.current]), [['discard', 'b.js', ' M', 'abc', 'main']]);
+await nav('b.js', ['r'], { files: [{ path: 'b.js', xy: ' M', staged: false, unstaged: true }], head: 'abc', current: 'main', on: null });
+assert.deepEqual(dialogs.map((d) => [d.mod, d.kind, d.props.mode, d.props.confirm, d.props.danger, d.props.keys, d.props.returnTo, d.props.command.name]),
+  [['nebula-dialog', 'dialog', 'confirm', 'Discard', true, { confirm: 'd', cancel: 'c' }, 'changes', 'nebula-changes.discard']], 'r opens the confirm in nebula-dialog, its own mod');
+assert.match(dialogs[0].props.detail, /^Discard every change to b\.js/);
+assert.deepEqual(store.get('nebula-changes.discard'), { action: { type: 'discard', path: 'b.js', xy: ' M', hasHead: true }, ctx: { root: '/repo', on: null, head: 'abc', current: 'main' } });
+// The confirm's answer: the waiting discard runs once, and is gone.
+await new Changes().discardConfirmed();
+assert.deepEqual(performed.map((p) => [p.action.path, p.ctx.head]), [['b.js', 'abc']]);
+assert.equal(store.get('nebula-changes.discard'), null);
+await new Changes().discardConfirmed();
+assert.equal(performed.length, 1, 'answered twice: discarded once');
 assert.equal((await nav('b.js', ['c'])).messageFocused, true);
 await nav(null, ['space', 'r']);
 assert.deepEqual([calls, dialogs], [[], []], 'nothing shown: space and r do nothing');

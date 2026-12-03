@@ -135,7 +135,7 @@ GitHub has no key of its own: the palette's "Focus GitHub issues and pull reques
 | Files (tree) | `j`/`k` move, `Enter` opens a file or folds a folder, `l`/`→` unfolds, `h`/`←` folds or goes to the parent, `e` edits, `Esc` back to the terminal |
 | Files (file) | `e` edits, `Esc` or `h` back to the tree |
 | Files (editing) | `ctrl-s` saves, `Esc` stops editing (twice to drop unsaved changes) |
-| Changes | `j`/`k` or `↑`/`↓` move through the files and show each diff, `g`/`G` first/last, `space` stages or unstages the shown file, `r` discards its changes (the confirm takes the keyboard: `Enter` discards, `Esc` cancels, then you are back in Changes), `c` goes to the commit message, `Esc` leaves the commit message, then goes back to the terminal |
+| Changes | `j`/`k` or `↑`/`↓` move through the files and show each diff, `g`/`G` first/last, `space` stages or unstages the shown file, `r` asks to discard its changes (`d` or `Enter` discards, `c` or `Esc` cancels, as the underlined letters say; then you are back in Changes), `c` goes to the commit message, `Esc` leaves the commit message, then goes back to the terminal |
 | DevOps, GitHub | `j`/`k` (or a click) select an item and show it below the list, `g`/`G` first/last, `Enter` (or a double-click) opens it in the browser, `x` closes the detail, `o` opens the list in the browser, `r` refreshes, `Esc` back to the terminal. Drag the line between list and detail to resize. |
 
 Quitting has no key: the top bar's × and the palette's "Quit" play the black hole and then close the window. `alt-f4` and the taskbar close it at once, without the effect.

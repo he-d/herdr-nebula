@@ -3,10 +3,11 @@ import { fileAppearance, gitStatus, stageState, statusColor } from "./appearance
 import { diffRows, splitRows, SPLIT_MIN } from "./diff.js";
 import { parseStatus } from "./status.js";
 import GitGraph from "./graph/main.js";
-import { openDialog } from "./graph/act.js";
+import { perform } from "./graph/act.js";
+import { discardDetail } from "./graph/git.js";
 import { takeFocus, leave, fade, step } from "./section.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared, layout, window } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared, layout, window, openOverlay, nextCommand } from "herdr";
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -18,6 +19,7 @@ const key = () => JSON.stringify(location());
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+const DISCARD = "nebula-changes.discard";
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 
 export default class Changes extends View {
@@ -46,6 +48,14 @@ export default class Changes extends View {
     // Changes on disk come through the folder watch at once; this catches what it misses. Hidden,
     // nothing is read until the view shows again.
     cx.timer.every(5000, (cx) => this.poll(cx));
+    // The discard confirm (nebula-dialog) answers with `nebula-changes.discard`.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "discard") await this.discardConfirmed();
+        cx.notify();
+      }
+    });
   }
 
   watch(root, cx) {
@@ -156,9 +166,6 @@ export default class Changes extends View {
     });
   }
 
-  // A graph role (the discard dialog) going away finishes what it must (the keyboard back).
-  async close(cx) { await this.graph?.close?.(cx); }
-
   // One file's diff against HEAD (or the index before the first commit); the path is literal.
   diffOf(path, root, on, hasHead) {
     return exec("git", ["--literal-pathspecs", ...READ, "diff", ...(hasHead ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
@@ -250,11 +257,26 @@ export default class Changes extends View {
     else this.git(cx, "Unstage", [this.hasHead ? ["--literal-pathspecs", "restore", "--staged", "--", path] : ["--literal-pathspecs", "rm", "--cached", "-q", "--", path]], null, { queue: true });
   }
 
-  // Every change to one file, staged or not, after the graph's red confirm dialog (it runs the git
-  // commands and refuses if HEAD or the branch moved meanwhile). Conflicts are resolved, not discarded.
+  // Every change to one file, staged or not, after a red confirm. The confirm is nebula-dialog, a
+  // mod of its own: a dialog of this same mod over the panel never got the keyboard. It underlines
+  // D and C (d discards, c or Esc cancels, Enter discards), gives the keyboard back here, and
+  // answers with `nebula-changes.discard`; what to discard waits in shared state until then.
+  // Conflicts are resolved, not discarded.
   discard(file) {
     if (!this.root || this.busy || file.conflict) return;
-    openDialog({ type: "discard", path: file.path, xy: file.xy, hasHead: this.hasHead }, { root: this.root, on: this.on, head: this.head, current: this.current, returnTo: "changes" });
+    const action = { type: "discard", path: file.path, xy: file.xy, hasHead: this.hasHead };
+    setShared(DISCARD, { action, ctx: { root: this.root, on: this.on, head: this.head, current: this.current } });
+    openOverlay({ mod: "nebula-dialog", kind: "dialog", frame: "none", width: 440, height: 190, props: {
+      mode: "confirm", title: "Discard changes", detail: discardDetail(action), confirm: "Discard", danger: true,
+      keys: { confirm: "d", cancel: "c" }, returnTo: "changes", command: { name: "nebula-changes.discard", args: {} } } });
+  }
+
+  // The confirm said yes: git runs it (graph/execute.js: refuses if HEAD or the branch moved since),
+  // a toast says how it went, and the list refreshes (nebula-changes.graph.changed).
+  async discardConfirmed() {
+    const job = shared(DISCARD);
+    setShared(DISCARD, null);
+    if (job?.action?.type === "discard") await perform(job.action, {}, job.ctx);
   }
 
   stageAll(cx) {

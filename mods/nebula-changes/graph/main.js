@@ -17,7 +17,4 @@ export default class GitGraph extends View {
   }
 
   render(cx) { return this.part.render(cx); }
-
-  // The overlay or block goes: a part with something to finish (the dialog's focus) does it.
-  close(cx) { return this.part.close?.(cx); }
 }

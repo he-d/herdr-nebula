@@ -8,7 +8,6 @@ import { props, closeOverlay, theme } from "herdr";
 import { dialogFor, initialValues, validate } from "./git.js";
 import { perform } from "./act.js";
 import { icon } from "./menu.js";
-import { requestFocus } from "../section.js";
 
 export class Dialog {
   init(cx) {
@@ -24,7 +23,7 @@ export class Dialog {
       state.on("blur", (_e, cx) => { if (this.focusedInput === i) this.focusedInput = -1; cx.notify(); });
       return { field, state };
     });
-    // No field: Enter confirms straight away (the key handler checks for -1).
+    // No field: Enter confirms (the key handler waits for -1).
     if (!this.inputs.length) this.focusedInput = -1;
     this.handle = cx.focus_handle();
     const first = this.inputs[0]?.state;
@@ -32,43 +31,19 @@ export class Dialog {
       if (this.inputs[0].field.value) first.set_selected_range({ start: 0, end: this.inputs[0].field.value.length });
       first.focus();
       cx.timer.after(600, () => first.focus());
-    } else {
-      // A dialog without fields takes the keyboard itself (Enter, Esc). Asked while it is still
-      // being opened the focus doesn't stick, so again once it is drawn, and once more later.
-      this.handle.focus();
-      cx.timer.after(30, () => this.handle.focus());
-      cx.timer.after(600, () => { if (!this.handle.is_focused()) this.handle.focus(); });
-    }
-  }
-
-  // Closes the dialog. `ctx.returnTo` names the section (ui/section.js) that opened it, which
-  // gets the keyboard back: a discard from Changes goes on with j/k there.
-  finish() {
-    if (this.finished) return;
-    this.finished = true;
-    closeOverlay(props().overlay);
-    const back = props().ctx?.returnTo;
-    if (back) requestFocus(back);
-  }
-
-  // The overlay went some other way (Herdr's own Esc): the keyboard still goes back.
-  close() {
-    if (this.finished) return;
-    this.finished = true;
-    const back = props()?.ctx?.returnTo;
-    if (back) requestFocus(back);
+    } else this.handle.focus();
   }
 
   confirm(cx) {
     if (this.busy) return;
-    const { action, ctx } = props();
+    const { action, ctx, overlay } = props();
     const problem = validate(action, this.values, ctx);
     if (problem) { this.error = problem; cx.notify(); return; }
     this.busy = true; this.error = null;
     cx.spawn(async (cx) => {
       const result = await perform(action, this.values, ctx, { toast: false });
       this.busy = false;
-      if (result.ok) this.finish();
+      if (result.ok) closeOverlay(overlay);
       else { this.error = result.message; cx.notify(); }
     });
     cx.notify();
@@ -85,7 +60,7 @@ export class Dialog {
     const button = (id, text, primary, action) => uiButton(t, id, text, action, primary ? (danger ? "danger" : "primary") : "secondary");
     return surface(t, v_flex()).id("git-graph-dialog").track_focus(this.handle).size_full().min_h(0).p(UI.padding).text_color(t.foreground).text_size(12.8)
       .on_key_down((e, cx) => {
-        if (e.key === "escape") this.finish();
+        if (e.key === "escape") closeOverlay(props().overlay);
         else if (e.key === "enter" && this.focusedInput < 0) this.confirm(cx);
         else return;
         cx.stop_propagation();
@@ -116,7 +91,7 @@ export class Dialog {
       .when(Boolean(this.error), (el) => el.child(div().pt(12).text_size(12).text_color(t.ansi1).child(this.error)))
       .child(div().flex_1())
       .child(h_flex().pt(16).gap(8).justify_end()
-        .child(button("gd-cancel", "Cancel", false, () => this.finish()))
+        .child(button("gd-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
         .child(button("gd-ok", this.busy ? "Working…" : s.confirm, true, (_e, cx) => this.confirm(cx))));
   }
 }

@@ -262,11 +262,16 @@ export function dialogFor(action, ctx) {
         { value: "mixed", label: "Mixed", detail: "Unstage everything, keep the changes" },
         { value: "hard", label: "Hard", detail: "Discard every change to tracked files", danger: true }] } };
     // One file from the Changes view: { path, xy (its `git status` pair), hasHead }.
-    case "discard": return { title: "Discard changes", confirm: "Discard", danger: true, detail: a.xy === "??"
-      ? `Delete ${a.path}? Git doesn't track it, so it can't be brought back.`
-      : `Discard every change to ${a.path}, staged or not? ${newFile(a) ? "It is new, so it is deleted." : "It goes back to its last committed version."} This can't be undone.` };
+    case "discard": return { title: "Discard changes", confirm: "Discard", danger: true, detail: discardDetail(a) };
     default: return null;
   }
+}
+
+// What discarding one file does, in the confirm's words.
+export function discardDetail(a) {
+  return a.xy === "??"
+    ? `Delete ${a.path}? Git doesn't track it, so it can't be brought back.`
+    : `Discard every change to ${a.path}, staged or not? ${newFile(a) ? "It is new, so it is deleted." : "It goes back to its last committed version."} This can't be undone.`;
 }
 
 // A file only the index knows: added (or added with intent), or anything before the first commit.
