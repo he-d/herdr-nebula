@@ -30,6 +30,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Branch, upstream, stashes and changed files from one `git status --porcelain=v2` | `mods/nebula-changes/status.js` (`parseStatus`) |
 | Diff rows and their side-by-side pairs, Split's minimum width | `mods/nebula-changes/diff.js` (`diffRows`, `splitRows`, `SPLIT_MIN`) |
 | Staged / unstaged / conflict from `git status` XY | `mods/nebula-changes/appearance.js` (`stageState`) |
+| Create PR: the provider's create page from origin's URL | `mods/nebula-changes/pr.js` (`prTarget`, `prUrl`); the button and push in `mods/nebula-changes/main.js` (`createPr`) |
 | Discard one file: confirm text and git commands | `mods/nebula-changes/graph/git.js` (`discardDetail`, `commandsFor` case `discard`) |
 | Discard one file: the confirm and its answer | `mods/nebula-changes/main.js` (`discard`, `discardConfirmed`), `mods/nebula-dialog/main.js` (`keys`, `danger`, `returnTo`) |
 | Files: listing a Windows folder (PowerShell quoting) | `mods/nebula-files/listing.js` |

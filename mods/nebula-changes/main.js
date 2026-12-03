@@ -2,6 +2,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { fileAppearance, gitStatus, stageState, statusColor } from "./appearance.js";
 import { diffRows, splitRows, SPLIT_MIN } from "./diff.js";
 import { parseStatus } from "./status.js";
+import { prUrl } from "./pr.js";
 import GitGraph from "./graph/main.js";
 import { perform } from "./graph/act.js";
 import { discardDetail } from "./graph/git.js";
@@ -20,6 +21,12 @@ const key = () => JSON.stringify(location());
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const DISCARD = "nebula-changes.discard";
+// A web page in the default browser; only http(s).
+function openUrl(url) {
+  if (!/^https?:\/\//i.test(url)) return;
+  const p = window()?.platform;
+  (p === "windows" ? exec("rundll32.exe", ["url.dll,FileProtocolHandler", url]) : p === "macos" ? exec("open", [url]) : exec("xdg-open", [url])).catch(() => {});
+}
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 
 export default class Changes extends View {
@@ -326,6 +333,27 @@ export default class Changes extends View {
     this.git(cx, "Push", [s?.upstream ? ["push"] : ["push", "-u", "origin", "HEAD"]]);
   }
 
+  // Create PR: pushes what isn't pushed yet (setting the upstream when there is none), then opens
+  // the "create pull request" page of origin's host (GitHub or Azure DevOps, pr.js) for this
+  // branch, where title, reviewers and work items are filled in. Not from the default branch.
+  createPr(cx) {
+    const branch = this.current, s = this.sync;
+    if (!this.root || !branch || this.busy) return;
+    const root = this.root, on = this.on, context = this.context;
+    cx.spawn(async (cx) => {
+      const git = (args) => exec("git", args, { cwd: root, on }).catch(() => null);
+      const [remote, head] = await Promise.all([git(["remote", "get-url", "origin"]), git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"])]);
+      if (key() !== context) return;
+      const url = remote?.code === 0 ? prUrl(remote.stdout.trim(), branch) : null;
+      const main = head?.code === 0 ? head.stdout.trim().replace(/^origin\//, "") : null;
+      if (!url) this.note = "Create PR needs an origin on GitHub or Azure DevOps";
+      else if (branch === main) this.note = `You are on ${main}, the default branch: make a branch for the pull request first`;
+      else if (s?.upstream && !s.ahead) openUrl(url);
+      else this.git(cx, "PR", [s?.upstream ? ["push"] : ["push", "-u", "origin", "HEAD"]], () => openUrl(url));
+      cx.notify();
+    });
+  }
+
   // Local branches, then remote-only ones by short name (`git switch` creates the tracking branch).
   toggleBranches(cx) {
     if (this.branches) { this.branches = null; this.naming = false; cx.notify(); return; }
@@ -404,6 +432,7 @@ export default class Changes extends View {
       .child(this.syncButton(t, "Fetch", "fetch", "Fetch from remote", (cx) => this.git(cx, "Fetch", [["fetch", "--prune"]])))
       .child(this.syncButton(t, "Pull", "pull", "Pull (fast-forward only)", (cx) => this.git(cx, "Pull", [["pull", "--ff-only"]]), { enabled: Boolean(s?.upstream), count: s?.behind, arrow: "↓", color: t.ansi3 }))
       .child(this.syncButton(t, "Push", "push", s?.upstream ? "Push commits" : "Push and set upstream to origin", (cx) => this.push(cx), { enabled: s?.branch !== "detached HEAD", count: s?.ahead, arrow: "↑", color: t.ansi4 }))
+      .child(this.syncButton(t, "PR", "pr", "Create pull request: pushes first, then opens the form on GitHub or Azure DevOps", (cx) => this.createPr(cx), { enabled: Boolean(this.current) }))
       .child(this.syncButton(t, "Stage all", "stage", "Stage all changes", (cx) => this.stageAll(cx), { enabled: this.files.some((f) => f.unstaged) }))
       .child(this.syncButton(t, "Unstage all", "unstage", "Unstage all", (cx) => this.unstageAll(cx), { enabled: this.files.some((f) => f.staged) }))
       .child(this.syncButton(t, "Stash", "stash", "Stash all changes", (cx) => this.git(cx, "Stash", [["stash", "push", "-u"]]), { enabled: this.files.length > 0 }))

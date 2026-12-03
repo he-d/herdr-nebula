@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { diffRows, splitRows, SPLIT_MIN } from '../mods/nebula-changes/diff.js';
 import { parseStatus } from '../mods/nebula-changes/status.js';
 import { discardDetail } from '../mods/nebula-changes/graph/git.js';
+import { prUrl } from '../mods/nebula-changes/pr.js';
 // step() from the shared section helpers, without their herdr imports.
 const sectionSource = await readFile(new URL('../ui/section.js', import.meta.url), 'utf8');
 const { step } = Function('shared', 'setShared', 'focused', 'panes', 'run', sectionSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { step };')(() => null, () => {}, () => null, () => [], () => {});
@@ -15,7 +16,7 @@ let failOn = null;
 const refs = 'refs/heads/main\nrefs/heads/feat\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/fix/x\n';
 const element = new Proxy({}, { get: () => () => element });
 const dependencies = {
-  diffRows, splitRows, SPLIT_MIN, parseStatus, step, discardDetail,
+  diffRows, splitRows, SPLIT_MIN, parseStatus, step, discardDetail, prUrl, window: () => ({ platform: 'windows' }),
   openOverlay: (spec) => dialogs.push(spec), shared: (k) => store.get(k), setShared: (k, v) => store.set(k, v),
   perform: async (action, values, ctx) => { performed.push({ action, ctx }); return { ok: true }; }, nextCommand: () => new Promise(() => {}),
   View: class {}, div: () => element, image: () => element, svg: () => element, v_flex: () => element, h_flex: () => element,
@@ -166,6 +167,34 @@ assert.deepEqual([calls, dialogs, typed.messageFocused], [[], [], undefined], 't
   assert.deepEqual([panel.files[0].staged, panel.files[0].unstaged], [true, false]);
   assert.ok(seen.length > 0 && !seen.includes(false), `the box never went back to unstaged (${seen})`);
   assert.equal(panel.loading, false);
+}
+
+// Create PR: pushes what isn't pushed (with -u without an upstream), then opens origin's page.
+{
+  const pr = async (sync, { remote = 'https://contoso@dev.azure.com/contoso/Acme%20AG/_git/App', main = 'main', current = 'feat/x' } = {}) => {
+    const ran = [];
+    gitImpl = async (args) => {
+      ran.push(args.join(' '));
+      if (args.includes('get-url')) return remote ? { code: 0, stdout: `${remote}\n`, stderr: '' } : { code: 2, stdout: '', stderr: 'no origin' };
+      if (args.includes('refs/remotes/origin/HEAD')) return { code: 0, stdout: `origin/${main}\n`, stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const panel = new Changes(), tasks = [];
+    const cx = { spawn: (fn) => tasks.push(fn(cx)), notify() {} };
+    Object.assign(panel, { root: '/repo', on: null, context: JSON.stringify({ cwd: '/repo', on: null }), files: [], current, sync, refresh() {} });
+    panel.createPr(cx);
+    for (let n = 0; n < tasks.length; n++) await tasks[n];
+    gitImpl = null;
+    return { ran: ran.filter((r) => !r.startsWith('remote') && !r.startsWith('symbolic-ref')), note: panel.note };
+  };
+  const page = 'url.dll,FileProtocolHandler https://dev.azure.com/contoso/Acme%20AG/_git/App/pullrequestcreate?sourceRef=feat%2Fx';
+  assert.deepEqual((await pr({ upstream: true, ahead: 0 })).ran, [page], 'pushed already: the page opens');
+  assert.deepEqual((await pr({ upstream: true, ahead: 2 })).ran, ['push', page], 'commits ahead: pushed first');
+  assert.deepEqual((await pr({ upstream: false, ahead: 0 })).ran, ['push -u origin HEAD', page], 'no upstream: pushed with -u');
+  let r = await pr({ upstream: true, ahead: 0 }, { current: 'main' });
+  assert.deepEqual(r.ran, []); assert.match(r.note, /default branch/);
+  r = await pr({ upstream: true, ahead: 0 }, { remote: 'https://gitlab.com/acme/orbit.git' });
+  assert.deepEqual(r.ran, []); assert.match(r.note, /GitHub or Azure DevOps/);
 }
 
 // Commit: the staged files when there are any, else everything.
