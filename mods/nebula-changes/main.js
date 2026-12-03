@@ -443,16 +443,16 @@ export default class Changes extends View {
       .child(this.syncButton(t, "Pop", "unstash", s?.stashes ? `Pop latest stash (${s.stashes} saved)` : "Pop stash (none saved)", (cx) => this.git(cx, "Pop", [["stash", "pop"]]), { enabled: Boolean(s?.stashes), tint: t.ansi11 }));
   }
 
-  // A file's stage box: empty (not staged), a dash (partly staged), a check (staged). It takes its
+  // A file's stage box, in Stage all's aqua: empty (not staged), a dash (partly staged), a check (staged). It takes its
   // own press, so clicking it doesn't also open the file's diff.
   stageBox(f, t) {
     const mark = f.staged ? (f.unstaged ? "partial" : "staged") : null, on = Boolean(this.root);
     const tip = (f.conflict ? "Mark as resolved (stage)" : !f.unstaged ? "Unstage" : f.staged ? "Stage the rest (partly staged)" : "Stage") + " · space";
     return div().id(`stage-${f.path}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).border_1()
-      .border_color(mark ? t.accent : t.foreground + "40").text_color(t.accent).tooltip(tip).accessibility_label(tip)
-      .when(Boolean(mark), (e) => e.bg(t.accent + "26").child(svg(`mods/nebula-changes/${mark}.svg`).size(12)))
+      .border_color(mark ? t.ansi14 : t.foreground + "40").text_color(t.ansi14).tooltip(tip).accessibility_label(tip)
+      .when(Boolean(mark), (e) => e.bg(t.ansi14 + "26").child(svg(`mods/nebula-changes/${mark}.svg`).size(12)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .when(on, (e) => e.cursor_pointer().hover((s) => s.border_color(t.accent)).on_click((_e, cx) => { cx.stop_propagation(); this.toggleStage(f, cx); }))
+      .when(on, (e) => e.cursor_pointer().hover((s) => s.border_color(t.ansi14)).on_click((_e, cx) => { cx.stop_propagation(); this.toggleStage(f, cx); }))
       .when(!on, (e) => e.opacity(0.45));
   }
 
