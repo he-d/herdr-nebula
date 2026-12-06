@@ -3,12 +3,13 @@
 import { surface } from "./ui.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { hc, run, theme, updates, telemetry, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, window } from "herdr";
+import { hc, run, exec, home, shared, setShared, theme, updates, telemetry, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, window } from "herdr";
 
 import { heading, row, button, toggle } from "./controls.js";
 import { DEFAULT_FONT, look } from "./look.js";
 import { layoutPreview } from "./preview.js";
 import { panelShown, showPanel } from "./section.js";
+import { EDITORS, FOUND, HIDDEN, findEditors } from "./editors.js";
 
 const I = (name) => `mods/nebula-settings/${name}.svg`;
 
@@ -297,7 +298,10 @@ export default class Settings extends View {
       .child(div().pb(4).text_size(12.5).line_height("18px").text_color(t.dim)
         .child("Buttons next to Files and Changes in the tab bar. Each lists what's assigned to you in the focused folder's repository; click one to read it below the list."))
       .child(item("devops", "Azure DevOps", "Open work items of the repository's Azure DevOps project. Needs the Azure CLI and az login."))
-      .child(item("github", "GitHub", "Open issues and pull requests of the repository on GitHub. Needs the GitHub CLI and gh auth login."));
+      .child(item("github", "GitHub", "Open issues and pull requests of the repository on GitHub. Needs the GitHub CLI and gh auth login."))
+      .child(div().pt(12).child(heading(t, "Sidebar")))
+      .child(item("usage", "Subscription usage", "Above Prefs and Keys: how much of your Claude or ChatGPT plan the session and the week have used, for the focused agent. Reads Claude Code's and Codex's own logins."))
+      .child(this.editors(t));
   }
 
   // Alerts ---------------------------------------------------------------
@@ -380,6 +384,35 @@ export default class Settings extends View {
       .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Herdr looks for both every hour and tells you in the corner. herdr-core runs your terminals, so they keep running through its updates."));
   }
 
+
+  // Files' Open ▾: which of the editors found on this computer the menu lists. Files looks for
+  // them once per start; Search again looks now.
+  editors(t) {
+    const found = shared(FOUND)?.found ?? {}, hidden = shared(HIDDEN) ?? [];
+    const list = EDITORS.filter((e) => found[e.id]);
+    const flip = (id) => setShared(HIDDEN, hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]);
+    const search = (_e, cx) => {
+      if (this.searchingEditors) return;
+      this.searchingEditors = true;
+      cx.notify();
+      cx.spawn(async (cx) => {
+        try {
+          const platform = window()?.platform ?? (/^[a-z]:/i.test(home() ?? "") ? "windows" : "linux");
+          setShared(FOUND, { platform, at: Date.now(), found: await findEditors(exec, platform, home()) });
+        } catch {}
+        this.searchingEditors = false;
+        cx.notify();
+      });
+    };
+    return v_flex().w_full()
+      .child(div().pt(12).child(heading(t, "Files · Open in")))
+      .child(div().pb(4).text_size(12.5).line_height("18px").text_color(t.dim)
+        .child("The editors Files' Open ▾ menu lists. Found on this computer when Files first shows after a start; switch off the ones you don't use."))
+      .when(!list.length, (el) => el.child(div().py(10).text_size(12.5).text_color(t.dim).child(shared(FOUND) ? "No editors found." : "Not looked yet: open Files once, or search now.")))
+      .children(list.map((e) => row(t, e.name, `${e.kind === "terminal" ? "In a new tab · " : ""}${found[e.id].replace(/^app:/, "")}`,
+        toggle(t, `st-editor-${e.id}`, !hidden.includes(e.id), (_e, cx) => { flip(e.id); cx.notify(); }))))
+      .child(h_flex().pt(12).child(button(t, "st-editors-search", this.searchingEditors ? "Searching…" : "Search again", search)));
+  }
 
   // Privacy --------------------------------------------------------------
 

@@ -1,13 +1,14 @@
 // Your open GitHub issues and pull requests in the repository the focused folder belongs to
-// (its github.com remote), most recently updated first. Click one (or move with j/k) and it
-// shows below the list: its text and comments. Signs in through the GitHub CLI (`gh auth login`).
+// (its github.com remote), or in every repository with All switched on, most recently updated
+// first. Click one (or move with j/k) and it shows below the list: its text and comments.
+// Signs in through the GitHub CLI (`gh auth login`).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { exec, theme, layout, window, checking } from "herdr";
 import { takeFocus, leave, fade, step } from "./section.js";
-import { here, hereKey, findNode, openUrl, chip, split, detailPane } from "./worklist.js";
+import { here, hereKey, findNode, openUrl, chip, split, detailPane, allSwitch, loadAll, saveAll } from "./worklist.js";
 import { ago } from "./text.js";
-import { DAYS, LIMIT, parseRemote, searchQuery, mineUrl, toItems, kindName, toComments } from "./gh.js";
+import { DAYS, LIMIT, parseRemote, searchQuery, allQuery, mineUrl, ALL_URL, toItems, kindName, toComments } from "./gh.js";
 
 const I = (name) => `mods/nebula-github/${name}.svg`;
 const ICONS = { external: I("external"), close: I("close") };
@@ -18,8 +19,9 @@ export default class GitHub extends View {
   init(_props, cx) {
     this.items = []; this.target = null; this.error = null; this.loading = false;
     this.selected = null; this.at = 0; this.context = null;
-    this.cache = new Map();     // "owner/repo" -> { items, at }
-    this.details = new Map();   // "owner/repo#number" -> { comments, changed, loading, error }: memory only
+    this.all = loadAll();       // the All switch: every repository instead of this one
+    this.cache = new Map();     // "owner/repo" (or "*" for All) -> { items, at }
+    this.details = new Map();   // item key "owner/repo#number" -> { comments, changed, loading, error }: memory only
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
     // The copy stays alive while the panel is hidden or shows another view: fetch only when seen.
@@ -57,61 +59,81 @@ export default class GitHub extends View {
     return null;
   }
 
-  async load({ owner, repo }) {
-    const json = await this.gh(["api", "-X", "GET", "search/issues", "-f", `q=${searchQuery(owner, repo)}`,
-      "-f", "sort=updated", "-f", "order=desc", "-f", `per_page=${LIMIT}`], `${owner}/${repo}`);
+  // target null: All, the search over every repository.
+  async load(target) {
+    const q = target ? searchQuery(target.owner, target.repo) : allQuery();
+    const json = await this.gh(["api", "-X", "GET", "search/issues", "-f", `q=${q}`,
+      "-f", "sort=updated", "-f", "order=desc", "-f", `per_page=${LIMIT}`], target ? `${target.owner}/${target.repo}` : "GitHub");
     return toItems(json);
+  }
+
+  // What the list is for: All, or the focused folder.
+  scope() {
+    return this.all ? "all" : hereKey();
+  }
+
+  toggleAll(cx) {
+    this.all = !this.all;
+    saveAll(this.all);
+    this.items = [];
+    this.refresh(cx);
   }
 
   refresh(cx, force = false) {
     if (this.loading || checking()) return;
-    const { cwd, on } = here(), context = hereKey();
+    const all = this.all, { cwd, on } = here(), context = this.scope();
     if (context !== this.context) { this.context = context; this.error = null; this.selected = null; }
     this.at = Date.now();
-    if (!cwd) { this.target = null; this.items = []; return; }
+    if (!all && !cwd) { this.target = null; this.items = []; return; }
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const target = await this.resolve(cwd, on);
-        if (hereKey() !== context) return;
+        const target = all ? null : await this.resolve(cwd, on);
+        if (this.scope() !== context) return;
         this.target = target;
-        if (!target) { this.items = []; this.error = null; return; }
-        const id = `${target.owner}/${target.repo}`, cached = this.cache.get(id);
+        if (!all && !target) { this.items = []; this.error = null; return; }
+        const id = all ? "*" : `${target.owner}/${target.repo}`, cached = this.cache.get(id);
         if (cached) { this.items = cached.items; cx.notify(); }
         if (cached && !force && Date.now() - cached.at < FRESH) return;
         const items = await this.load(target);
         this.cache.set(id, { items, at: Date.now() });
-        if (hereKey() !== context) return;
+        if (this.scope() !== context) return;
         this.items = items; this.error = null;
       } catch (e) {
-        if (hereKey() === context) this.error = e?.message ?? String(e);
+        if (this.scope() === context) this.error = e?.message ?? String(e);
       } finally { this.loading = false; cx.notify(); }
     });
   }
 
-  select(id, cx) {
-    this.selected = id;
-    const at = this.items.findIndex((i) => i.id === id);
+  // Rows are selected by key: with All, two repositories can have the same number.
+  select(key, cx) {
+    this.selected = key;
+    const at = this.items.findIndex((i) => i.key === key);
     if (at >= 0) this.scroll.scroll_to_item(at);
     this.loadDetail(cx);
   }
 
+  // The item's repository: from the search, else the folder's.
+  repoOf(item) {
+    return item.repo || (this.target ? `${this.target.owner}/${this.target.repo}` : "");
+  }
+
   // The selected item's comments (its text came with the list). Kept until the list says it changed.
   loadDetail(cx, force = false) {
-    const target = this.target, id = this.selected, item = this.items.find((i) => i.id === id);
-    if (!target || !item || checking()) return;
-    const k = `${target.owner}/${target.repo}#${id}`, have = this.details.get(k);
+    const key = this.selected, item = this.items.find((i) => i.key === key), repo = item ? this.repoOf(item) : "";
+    if (!item || !repo || checking()) return;
+    const k = key, have = this.details.get(k);
     if (have?.loading || (!force && have && have.changed === item.changed)) return;
     this.details.set(k, { ...(have ?? {}), loading: true, error: null, changed: item.changed });
     cx.spawn(async (cx) => {
       // Moving through the list with j/k: only the item it stops on loads.
       if (!have?.comments) await cx.sleep(150);
-      if (this.selected !== id) {
+      if (this.selected !== key) {
         if (have?.comments) this.details.set(k, { ...have, loading: false }); else this.details.delete(k);
         return;
       }
       try {
-        const list = await this.gh(["api", `repos/${target.owner}/${target.repo}/issues/${id}/comments?per_page=100`], `${target.owner}/${target.repo}`);
+        const list = await this.gh(["api", `repos/${repo}/issues/${item.id}/comments?per_page=100`], repo);
         this.details.set(k, { comments: toComments(list), changed: item.changed, loading: false, error: null });
       } catch (e) {
         this.details.set(k, { ...(this.details.get(k) ?? {}), loading: false, error: e?.message ?? String(e) });
@@ -120,12 +142,13 @@ export default class GitHub extends View {
   }
 
   onKey(e, cx) {
-    const ids = this.items.map((i) => i.id), k = e.keystroke;
-    const next = step(e, ids, this.selected);
+    const keys = this.items.map((i) => i.key), k = e.keystroke;
+    const next = step(e, keys, this.selected);
     if (next !== null) this.select(next, cx);
-    else if (k === "enter") { const item = this.items.find((i) => i.id === this.selected); if (item) openUrl(item.url); }
+    else if (k === "enter") { const item = this.items.find((i) => i.key === this.selected); if (item) openUrl(item.url); }
     else if (k === "x" && this.selected !== null) this.selected = null;
-    else if (k === "o" && this.target) openUrl(mineUrl(this.target.owner, this.target.repo));
+    else if (k === "o" && (this.all || this.target)) openUrl(this.all ? ALL_URL : mineUrl(this.target.owner, this.target.repo));
+    else if (k === "a") this.toggleAll(cx);
     else if (k === "r") { this.refresh(cx, true); this.loadDetail(cx, true); }
     else if (k === "escape") leave();
     else return;
@@ -138,13 +161,14 @@ export default class GitHub extends View {
   }
 
   row(item, t) {
-    const on = this.selected === item.id, color = this.color(t, item);
-    return h_flex().id(`gh-${item.id}`).h(46).flex_none().pr(10).gap(9).items_center().rounded(6).cursor_pointer()
+    const on = this.selected === item.key, color = this.color(t, item);
+    const where = this.all ? item.repo.split("/").pop() : "";
+    return h_flex().id(`gh-${item.key}`).h(46).flex_none().pr(10).gap(9).items_center().rounded(6).cursor_pointer()
       .when(on, (e) => e.bg(t.foreground + "2e")).hover((s) => s.bg(on ? t.foreground + "2e" : t.foreground + "14"))
-      .tooltip(`${kindName(item)} #${item.id}\n${item.title}\nDouble-click: open on GitHub`)
+      .tooltip(`${kindName(item)} ${this.all ? item.repo : ""}#${item.id}\n${item.title}\nDouble-click: open on GitHub`)
       .on_click((e, cx) => {
         if (e.click_count >= 2) openUrl(item.url);
-        else this.select(item.id, cx);
+        else this.select(item.key, cx);
         this.handle.focus();
         cx.notify();
       })
@@ -156,17 +180,18 @@ export default class GitHub extends View {
         .child(h_flex().min_w(0).gap(6).items_center().text_size(11).text_color(t.muted)
           .child(div().size(7).flex_none().rounded(4).bg(color))
           .child(div().flex_none().child(kindName(item)))
+          .when(Boolean(where), (e) => e.child(div().flex_none().text_color(t.dim).child("·")).child(div().flex_none().text_color(t.foreground).child(where)))
           .when(item.labels.length > 0, (e) => e.child(div().flex_none().text_color(t.dim).child("·")))
           .child(div().flex_1().min_w(0).truncate().child(item.labels.map((l) => l.name).join(", ")))
           .child(div().flex_none().text_color(t.dim).child(ago(item.changed)))));
   }
 
   detail(t, item) {
-    const { owner, repo } = this.target, entry = this.details.get(`${owner}/${repo}#${item.id}`) ?? {};
+    const entry = this.details.get(item.key) ?? {};
     if (!entry.loading && entry.changed !== item.changed) this.pendingDetail = true;
     return detailPane(t, ICONS, {
-      id: "github-detail", key: `${item.id}-${entry.changed ?? ""}`,
-      kicker: `${kindName(item)} #${item.id}`, stripe: this.color(t, item), title: item.title,
+      id: "github-detail", key: `${item.key}-${entry.changed ?? ""}`,
+      kicker: `${kindName(item)} ${this.all ? item.repo : ""}#${item.id}`, stripe: this.color(t, item), title: item.title,
       meta: [{ text: item.author ? `by ${item.author}` : "" }, { text: item.labels.map((l) => l.name).join(", ") }],
       url: item.url, openTip: "Open on GitHub (Enter)",
       onClose: (cx) => { this.selected = null; cx.notify(); },
@@ -181,8 +206,9 @@ export default class GitHub extends View {
     const folder = String(here().cwd ?? "").split(/[\\/]+/).filter(Boolean).pop() ?? "";
     const text = this.error ? this.error
       : this.loading && !this.items.length ? "Loading issues and pull requests…"
-      : !here().cwd ? "No folder"
-      : !this.target ? `${folder} isn't in a repository with a GitHub remote, so there is nothing to show.`
+      : this.all ? (this.items.length ? null : `No open issues or pull requests assigned to you in any repository updated in the last ${DAYS} days`)
+      : !here().cwd ? "No folder. Switch on All to see yours from every repository."
+      : !this.target ? `${folder} isn't in a repository with a GitHub remote. Switch on All to see yours from every repository.`
       : !this.items.length ? `No open issues or pull requests assigned to you updated in the last ${DAYS} days`
       : null;
     if (!text) return null;
@@ -191,12 +217,13 @@ export default class GitHub extends View {
 
   render(cx) {
     const visible = this.shown();
-    if (visible && (hereKey() !== this.context || (!this.wasShown && Date.now() - this.at > FRESH))) this.refresh(cx);
+    if (visible && (this.scope() !== this.context || (!this.wasShown && Date.now() - this.at > FRESH))) this.refresh(cx);
     this.wasShown = visible;
     takeFocus(this, "github", cx, () => this.handle.focus());
-    const t = theme(), target = this.target;
+    const t = theme(), target = this.all ? null : this.target, listed = this.all || Boolean(target);
     const notice = this.notice(t);
-    const item = target ? this.items.find((i) => i.id === this.selected) : null;
+    const item = listed ? this.items.find((i) => i.key === this.selected) : null;
+    const folder = String(here().cwd ?? "").split(/[\\/]+/).filter(Boolean).pop() ?? "";
     this.pendingDetail = false;
     const list = v_flex().id("github-list").flex_1().min_h(0).p(6).overflow_y_scrollbar().track_scroll(this.scroll)
       .children(this.items.map((i) => this.row(i, t)));
@@ -209,16 +236,22 @@ export default class GitHub extends View {
         .when(this.loading, (e) => e.child(svg(I("spinner")).size(12).text_color(t.working).spin(900)))
         .child(div().flex_1())
         .child(chip(t, "github-refresh", null, I("refresh"), (cx) => { this.refresh(cx, true); this.loadDetail(cx, true); }, "Refresh (r)"))
+        .when(this.all, (e) => e.child(chip(t, "github-open", "Open", I("external"), () => openUrl(ALL_URL), "Assigned to you on GitHub (o)")))
         .when(Boolean(target), (e) => e.child(chip(t, "github-open", "Open", I("external"), () => openUrl(mineUrl(target.owner, target.repo)), "Your open issues on GitHub (o)"))))
-      .when(Boolean(target), (e) => e.child(h_flex().id("github-repo").h(30).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border).text_size(11)
-        .tooltip(`${target.owner}/${target.repo} (from the git remote)\nAssigned to you (gh auth login)\nOpen issues and pull requests\nUpdated in the last ${DAYS} days`)
+      // The scope line: this repository, or every one (the All switch).
+      .child(h_flex().id("github-repo").h(30).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border).text_size(11)
+        .tooltip(`${this.all ? "Every repository" : target ? `${target.owner}/${target.repo} (from the git remote)` : "The focused folder's repository"}\nAssigned to you (gh auth login)\nOpen issues and pull requests\nUpdated in the last ${DAYS} days`)
         .child(svg(I("github")).size(12).flex_none().text_color(t.muted))
-        .child(div().min_w(0).truncate().text_color(t.foreground).child(target.repo))
-        .child(div().flex_none().text_color(t.dim).child(`@${target.owner}`))
+        .when(this.all, (e) => e.child(div().min_w(0).truncate().text_color(t.foreground).child("All repositories")))
+        .when(Boolean(target), (e) => e
+          .child(div().min_w(0).truncate().text_color(t.foreground).child(target.repo))
+          .child(div().flex_none().text_color(t.dim).child(`@${target.owner}`)))
+        .when(!this.all && !target, (e) => e.child(div().min_w(0).truncate().text_color(t.dim).child(folder || "No folder")))
         .child(div().flex_1())
-        .child(div().flex_none().text_color(t.dim).child(`Mine · ${DAYS} days`))))
+        .child(div().flex_none().text_color(t.dim).child(`Mine · ${DAYS} days`))
+        .child(allSwitch(t, "github-all", this.all, (cx) => this.toggleAll(cx), "All: yours from every repository (a)")))
       .when(Boolean(notice), (e) => e.child(notice))
-      .when(Boolean(target) && this.items.length > 0, (e) => e.child(split(this, t, "github", list, item ? this.detail(t, item) : null)));
+      .when(listed && this.items.length > 0, (e) => e.child(split(this, t, "github", list, item ? this.detail(t, item) : null)));
     // The list changed under the shown item (or its comments never loaded): fetch them again.
     if (this.pendingDetail && visible) this.loadDetail(cx);
     return view;

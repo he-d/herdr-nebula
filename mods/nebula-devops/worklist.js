@@ -34,6 +34,25 @@ export function openUrl(url) {
   run.catch(() => null);
 }
 
+// "All": the panel lists what's yours everywhere instead of in the focused folder's repository.
+// Each panel remembers it (localStorage is per mod).
+export function loadAll() {
+  try { return localStorage.getItem("all") === "1"; } catch { return false; }
+}
+export function saveAll(on) {
+  try { localStorage.setItem("all", on ? "1" : "0"); } catch {}
+}
+
+// The scope line's switch: off = this repository, on = all of yours.
+export function allSwitch(t, id, on, onClick, tip) {
+  return h_flex().id(id).flex_none().gap(5).items_center().cursor_pointer().tooltip(tip)
+    .on_click((_e, cx) => onClick(cx))
+    .child(div().text_color(on ? t.foreground : t.dim).child("All"))
+    .child(div().w(24).h(14).p(2).flex().items_center().rounded(7).border_1()
+      .border_color(on ? t.accent : t.border).bg(on ? t.accent : t.background).when(on, (e) => e.justify_end())
+      .child(div().size(8).rounded(4).bg(on ? t.accent_foreground : t.muted)));
+}
+
 // The small outlined buttons in a panel's header.
 export function chip(t, id, label, icon, onClick, tip) {
   return h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().border_1().border_color(t.border).rounded(6)

@@ -144,6 +144,22 @@
               ]
             },
             {
+              "id": "sidebar-usage",
+              "type": "block",
+              "size": {
+                "px": 72
+              },
+              "content": {
+                "mod": "nebula-usage"
+              },
+              "background": "chrome",
+              "border": {
+                "width": 2,
+                "color": "border"
+              },
+              "radius": 10
+            },
+            {
               "id": "sidebar-footer",
               "type": "block",
               "size": {

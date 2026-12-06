@@ -4,7 +4,7 @@ herdr-nebula is a Herdr layout (`layouts/nebula.json`) with its own mods (`mods/
 
 ## Rules
 
-- Edit shared UI only in `ui/` (`components.js`, `actions.js`, `scroll-rail.js`, `section.js`, `worklist.js`, `text.js`), then run `npm run sync-ui`. The copies in the mods are generated.
+- Edit shared UI only in `ui/` (`components.js`, `actions.js`, `scroll-rail.js`, `section.js`, `worklist.js`, `text.js`, `editors.js`), then run `npm run sync-ui`. The copies in the mods are generated.
 - Every section (spaces, agents, files, changes, devops, github) follows `ui/section.js`: `takeFocus` on render, `fade` on its root with `track_focus`, `Esc` → `leave()`. `FocusHandle.focus()` is refused during render; that is why `takeFocus` steps out of render first.
 - Keep `"place": "none"` in every `mod.json`: the layout places its mods; a docking mod would land in whatever layout the person shows.
 - The layout binds no `terminal` keys. New keys go into `layout:nebula` in `keys.json` and into the Keys table in `README.md`.

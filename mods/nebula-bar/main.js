@@ -3,7 +3,7 @@ import { h_flex } from "gpui-base";
 import { spaces, theme, run, exec, window, props, layout, shared, setShared, focused, home, nextCommand, notify, openOverlay, checking } from "herdr";
 import { matchWallpaper, nextWallpaper, setZoomBorder, ZOOM_BORDER } from "./wallpaper.js";
 import { checkUpdate, applyUpdate } from "./update.js";
-import { BROWSER, BROWSER_CHECK } from "./browser.js";
+import { BROWSER_FIND, browserTab, panelTab } from "./browser.js";
 import { requestFocus, OPTIONAL_PANELS, panelShown, effectOn } from "./section.js";
 
 const NAMES = { devops: "DevOps", github: "GitHub" };
@@ -63,22 +63,25 @@ function toggleSidebar() {
   run("layout.resize", { id: "sidebar", px: narrow ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
 }
 
-function openBrowser() {
-  exec(BROWSER[0], BROWSER.slice(1)).catch(() => null);
+// A browser in a new tab of the shown space: terminal-browser, or on Windows nebula-browser.
+function openBrowser(path, windows) {
+  run("tab.new", windows ? panelTab(Date.now().toString(36) + Math.random().toString(36).slice(2, 6)) : browserTab(path));
 }
 
 export default class NebulaBar extends View {
   init(_props, cx) {
     // The bar is in the layout twice; one copy takes the key.
     if (props()?.part !== "left") return;
-    // The browser button shows only where it can start (Linux with Ghostty and terminal-browser);
-    // Windows has no `sh`/`setsid`, so it isn't asked there.
-    this.browser = false;
+    // The browser button: where terminal-browser is found (asked once), and always on Windows,
+    // where it opens nebula-browser (browser.js).
     const windows = window()?.platform === "windows" || /^[a-z]:/i.test(home() ?? "");
+    this.windows = windows;
+    this.browser = windows;
     if (!windows && !checking()) {
       cx.spawn(async (cx) => {
-        const r = await exec(BROWSER_CHECK[0], BROWSER_CHECK.slice(1)).catch(() => null);
-        this.browser = r?.code === 0;
+        const r = await exec(BROWSER_FIND[0], BROWSER_FIND.slice(1)).catch(() => null);
+        this.browserPath = r?.code === 0 ? r.stdout.trim() : null;
+        this.browser = Boolean(this.browserPath);
         cx.notify();
       });
     }
@@ -161,7 +164,8 @@ export default class NebulaBar extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(toggleSidebar)
         .child(svg("mods/nebula-chrome/sidebar.svg").size(14))))
       .when(this.browser === true, (el) => el.child(own(div().id("browser").flex_none().w(30).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(openBrowser)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => openBrowser(this.browserPath, this.windows))
+        .tooltip(this.windows ? "Browser in a new tab (Edge, prototype)" : "terminal-browser in a new tab")
         .child(svg("mods/nebula-bar/globe.svg").size(14)))))
       .child(own(div().id("search").flex_none().w(30).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => run("mod.open", { name: "nebula-picker" }))
