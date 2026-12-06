@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-06
+
 ### Added
 
 - DevOps and GitHub: an `All` switch in the project line (or `a`) lists yours from every project of every organization you belong to (DevOps) or every repository (GitHub), also outside a repository. Each panel remembers it.
@@ -50,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.
 
-[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/he-d/herdr-nebula/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/he-d/herdr-nebula/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/he-d/herdr-nebula/releases/tag/v1.0.0
