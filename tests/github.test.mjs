@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseRemote, searchQuery, mineUrl, toItems, kindName, toComments } from '../mods/nebula-github/gh.js';
+import { parseRemote, searchQuery, allQuery, mineUrl, ALL_URL, toItems, kindName, toComments } from '../mods/nebula-github/gh.js';
 
 test('github.com remotes name their owner and repository', () => {
   assert.deepEqual(parseRemote('https://github.com/contoso/app.git'), { owner: 'contoso', repo: 'app' });
@@ -14,6 +14,19 @@ test('github.com remotes name their owner and repository', () => {
 test('the search keeps open items of the signed-in person, updated in the last 30 days', () => {
   assert.equal(searchQuery('contoso', 'app', Date.parse('2026-03-31T10:00:00Z')), 'repo:contoso/app is:open assignee:@me updated:>=2026-03-01');
   assert.equal(mineUrl('contoso', 'app'), 'https://github.com/contoso/app/issues?q=is%3Aopen%20assignee%3A%40me');
+});
+
+test('All searches every repository with the same filters', () => {
+  assert.equal(allQuery(Date.parse('2026-03-31T10:00:00Z')), 'is:open assignee:@me updated:>=2026-03-01');
+  assert.equal(ALL_URL, 'https://github.com/issues/assigned');
+});
+
+test('rows know their repository, so equal numbers of two repositories stay apart', () => {
+  const rows = toItems({ items: [
+    { number: 5, title: 'A', updated_at: '2026-01-02T00:00:00Z', repository_url: 'https://api.github.com/repos/contoso/app' },
+    { number: 5, title: 'B', updated_at: '2026-01-01T00:00:00Z', repository_url: 'https://api.github.com/repos/fabrikam/site' },
+  ] });
+  assert.deepEqual(rows.map(r => [r.repo, r.key]), [['contoso/app', 'contoso/app#5'], ['fabrikam/site', 'fabrikam/site#5']]);
 });
 
 test('rows newest change first, pull requests and drafts told apart', () => {

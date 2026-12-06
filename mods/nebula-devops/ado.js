@@ -5,7 +5,7 @@
 export const RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798";
 export const DAYS = 30;
 export const LIMIT = 200;
-export const FIELDS = ["System.Id", "System.WorkItemType", "System.Title", "System.State", "System.ChangedDate"];
+export const FIELDS = ["System.Id", "System.TeamProject", "System.WorkItemType", "System.Title", "System.State", "System.ChangedDate"];
 // The states the list shows: work that is still open. Change this list to show others; a
 // state a project's process doesn't have simply matches nothing.
 export const STATES = ["New", "Active", "Waiting", "Reopen", "Specify / Estimate"];
@@ -14,6 +14,15 @@ const quote = (s) => `'${s.replace(/'/g, "''")}'`;
 // lately, without the types Azure DevOps hides from its boards (test plans and suites,
 // code reviews, feedback, shared steps).
 export const WIQL = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @me AND [System.WorkItemType] NOT IN GROUP 'Microsoft.HiddenCategory' AND [System.State] IN (${STATES.map(quote).join(", ")}) AND [System.ChangedDate] >= @today - ${DAYS} ORDER BY [System.ChangedDate] DESC`;
+// The same in every project of an organization (the panel's All switch). Without a project
+// there is no category to name, so the hidden types are listed by name.
+export const HIDDEN_TYPES = ["Code Review Request", "Code Review Response", "Feedback Request", "Feedback Response", "Shared Steps", "Shared Parameter", "Test Plan", "Test Suite"];
+export const WIQL_ALL = `SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @me AND [System.WorkItemType] NOT IN (${HIDDEN_TYPES.map(quote).join(", ")}) AND [System.State] IN (${STATES.map(quote).join(", ")}) AND [System.ChangedDate] >= @today - ${DAYS} ORDER BY [System.ChangedDate] DESC`;
+
+// The organizations the signed-in account belongs to (the accounts call) -> their names, sorted.
+export function orgNames(json) {
+  return [...new Set((json?.value ?? []).map((a) => a?.accountName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
 
 const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 
@@ -38,16 +47,25 @@ export function parseRemote(url) {
 const base = (org, project) => `https://dev.azure.com/${encodeURIComponent(org)}/${encodeURIComponent(project)}`;
 export const recentUrl = (org, project) => `${base(org, project)}/_workitems/recentlyupdated/`;
 export const itemUrl = (org, project, id) => `${base(org, project)}/_workitems/edit/${id}`;
+// The organization's home: its projects and "My work items".
+export const orgUrl = (org) => `https://dev.azure.com/${encodeURIComponent(org)}`;
+
+// Newest change first, then the higher id.
+export const byChange = (a, b) => (Date.parse(b.changed) || 0) - (Date.parse(a.changed) || 0) || b.id - a.id;
 
 // Work items from the REST API -> rows, newest change first (the batch call returns them by id).
-export function toItems(values) {
+// Each row knows its organization and project; `key` tells rows of different organizations apart.
+export function toItems(values, org = "") {
   return (values ?? []).filter((v) => v?.fields).map((v) => ({
     id: v.id,
+    key: `${org}/${v.id}`,
+    org,
+    project: v.fields["System.TeamProject"] ?? "",
     type: v.fields["System.WorkItemType"] ?? "",
     title: v.fields["System.Title"] ?? "",
     state: v.fields["System.State"] ?? "",
     changed: v.fields["System.ChangedDate"] ?? "",
-  })).sort((a, b) => (Date.parse(b.changed) || 0) - (Date.parse(a.changed) || 0) || b.id - a.id);
+  })).sort(byChange);
 }
 
 const hex = (c) => (/^[0-9a-f]{6}$/i.test(c ?? "") ? `#${c}` : null);

@@ -5,6 +5,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- DevOps and GitHub: an `All` switch in the project line (or `a`) lists yours from every project of every organization you belong to (DevOps) or every repository (GitHub), also outside a repository. Each panel remembers it.
+- A subscription usage block above Prefs and Keys: Claude's current session and weekly (all models) usage, or ChatGPT's (Codex) windows, for the focused agent's provider; a click switches. Settings → Panels switches it off.
+
+- Claude sessions come back after a reboot or crash: an optional Claude Code hook (`node hooks/claude-resume.mjs install`) reports `claude --resume <session>` to Herdr's terminal over OSC 7577, and herdr-core runs it there when it brings the terminal back. A normal quit leaves a plain shell. Linux, macOS and Windows.
+
+- Files: `Open ▾` in the header opens the folder in Explorer/Finder or the open file with its default app (a file that app would run is shown in Explorer instead), and its menu opens it in an installed editor: VS Code, Cursor, Windsurf, Zed, Sublime Text, JetBrains IDEs, Emacs, Notepad++, Notepad, TextEdit, gedit, Mousepad, or Neovim, Vim and Helix in a new tab. Keys `o` and `shift-o`. Editors are looked for once per start in the background; Settings → Panels hides the ones you don't want.
+
+### Changed
+
+- Subscription usage: the bars go from green through yellow to red with the usage, in the theme's colors.
+- The browser button opens a new tab instead of a Ghostty window: terminal-browser on Linux and macOS (only it is needed now, found also when only an interactive shell has it in PATH), and on Windows `nebula-browser`, a prototype that shows a headless Edge's page in the tab. Nothing of the browsing stays. Closing the last browser tab, or quitting Herdr, ends Edge and deletes its whole profile (cookies, history, cache, site storage). A closed tab forgets its address.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

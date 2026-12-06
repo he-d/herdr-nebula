@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout } from "herdr";
+import { panelShown } from "./section.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -43,11 +44,20 @@ export default class WorkspaceChrome extends View {
       run("layout.resize", { id: "sidebar-footer", px: width < 100 ? 136 : 84 });
     });
   }
+  // Settings → Panels → Subscription usage: the block above the footer follows the switch.
+  syncUsage() {
+    const node = find(layout(), "sidebar-usage"), want = panelShown("usage");
+    if (!node || Boolean(node.hidden) !== want) { this.usageAsked = undefined; return; }
+    if (this.usageAsked === want) return;
+    this.usageAsked = want;
+    run(want ? "layout.show" : "layout.hide", { id: "sidebar-usage" });
+  }
   render(cx) {
     const t = theme();
     const collapsed = narrow();
     if (props()?.footer) {
       this.snap(cx);
+      this.syncUsage();
       const row = (id, icon, label, dim, action, short) => h_flex().id(id).h(26).px(6).gap(6).items_center()
         .when(collapsed, el => el.size(30).px(0).justify_center().relative().tooltip(label)).rounded(6).border(1).border_color(t.foreground + "00")
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.foreground + "14").border_color(t.foreground + "40").text_color(t.foreground)).cursor_pointer()

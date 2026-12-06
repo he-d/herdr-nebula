@@ -177,6 +177,8 @@ export default class BlackHole extends View {
       put(r.agents, 18, 23, `agents ${list.length}`, 11);
       list.slice(0, 10).forEach((a, i) => put(r.agents, 44, 76 + i * 28, a.title || a.program?.name));
       [["Prefs", 39, 28], ["Keys", 149, 28], ["Mods", 39, 57], ["Add", 149, 57]].forEach(([text, x, y]) => put(r["sidebar-footer"], x, y, text));
+      // The usage block's lines, as nebula-usage last drew them.
+      (shared("nebula-usage.lines") ?? []).forEach((text, i) => put(r["sidebar-usage"], 14, 17 + i * 19, text, i ? 11 : 10.5));
     }
     space.tabs.slice(0, 8).forEach((t, i) => put(r.tabs, 30 + i * 189, 16, t.name.slice(0, 18)));
     if (r.tabs) [["Files", 296], ["Changes", 228], ["DevOps", 137], ["GitHub", 51]].forEach(([text, right]) => put(r.tabs, r.tabs.w - right, 16, text));

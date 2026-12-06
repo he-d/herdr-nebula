@@ -2,9 +2,10 @@
 import { View, div, svg, image } from "gpui-kit";
 import { fileAppearance, folderAppearance, gitStatus, statusColor } from "./appearance.js";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, nextCommand } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, nextCommand, props } from "herdr";
 import { takeFocus, leave, fade, step } from "./section.js";
 import { windowsListing } from "./listing.js";
+import { lookForEditors, openButton, openDefault, openMenu, initMenu, renderMenu } from "./open.js";
 
 function location() {
   const space = spaces().find(s => s.active), f = focused();
@@ -35,6 +36,8 @@ async function directory(path, on) {
 
 export default class Files extends View {
   init(_props, cx) {
+    // Opened as Open ▾'s menu (open.js): only that.
+    if (props()?.openWith) return initMenu(this, cx);
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     // The keyboard: alt-f (keys.json) asks for it, and again closes the panel. j/k move, Enter or l opens, h closes a folder,
     // e edits the file, Esc steps back (editor → preview → tree → terminal).
@@ -48,9 +51,18 @@ export default class Files extends View {
         const command = await nextCommand();
         if (command === "save") this.save(cx);
         if (command === "edit") this.edit(cx);
+        if (command === "open") openDefault(this.target());
+        if (command === "open-with") openMenu(this.target(), false);
         cx.notify();
       }
     });
+    // The editors Open ▾ offers: looked for once per start, in the background.
+    lookForEditors(cx);
+  }
+
+  // What Open ▾ opens: the folder shown, or the file open in it.
+  target() {
+    return { root: this.root ?? null, file: this.file ?? null, on: this.on ?? null };
   }
 
   watch(root, cx) {
@@ -225,6 +237,8 @@ export default class Files extends View {
       if (k === "escape") { this.stopEditing(cx, this.discardArmed); cx.stop_propagation(); }
       return;
     }
+    if (k === "o") { openDefault(this.target()); cx.stop_propagation(); return; }
+    if (k === "shift-o") { openMenu(this.target(), false); cx.stop_propagation(); return; }
     if (this.file) {
       if (k === "e") this.edit(cx);
       else if (k === "escape" || k === "h" || k === "left" || k === "backspace") { this.show(null); this.handle.focus(); }
@@ -284,6 +298,8 @@ export default class Files extends View {
       .when(this.dirty, el => el.child(div().size(7).flex_none().rounded(4).bg(t.working ?? t.accent)))
       .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(name))
       .when(Boolean(this.file) && !this.editing && Boolean(this.code) && !this.locked(), el => el.child(this.button(t, "files-edit", "Edit", cx => this.edit(cx))))
+      // Open ▾ (open.js); while editing, Done comes first, so nothing unsaved goes to another editor.
+      .when(!this.editing && Boolean(this.root), el => el.child(openButton(t, this.target())))
       .when(this.editing, el => el
         .child(this.button(t, "files-done", "Done", cx => this.stopEditing(cx, this.discardArmed)))
         .child(this.button(t, "files-save", this.saving ? "Saving…" : "Save", cx => this.save(cx), true)));
@@ -298,6 +314,7 @@ export default class Files extends View {
   }
 
   render(cx) {
+    if (props()?.openWith) return renderMenu(this);
     if (key() !== this.context) this.refresh(cx);
     takeFocus(this, "files", cx, () => {
       if (this.editing && this.code) return this.code.focus();

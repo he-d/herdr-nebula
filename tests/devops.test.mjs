@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseRemote, recentUrl, itemUrl, toItems, typeInfo, toDetail, mentionIds, nameMentions, STATES, WIQL } from '../mods/nebula-devops/ado.js';
+import { parseRemote, recentUrl, itemUrl, orgUrl, orgNames, toItems, typeInfo, toDetail, mentionIds, nameMentions, STATES, WIQL, WIQL_ALL, HIDDEN_TYPES } from '../mods/nebula-devops/ado.js';
 import { ago, cleanHtml, cleanMarkdown, isBlank } from '../ui/text.js';
 
 test('Azure Repos remotes name their organization and project', () => {
@@ -18,16 +18,30 @@ test('the query keeps only open work items of the signed-in person', () => {
   assert.match(WIQL, /\[System\.State\] IN \('New', 'Active', 'Waiting', 'Reopen', 'Specify \/ Estimate'\)/);
 });
 
+test('All asks every project of an organization, with the same filters and no hidden types', () => {
+  assert.doesNotMatch(WIQL_ALL, /@project|TeamProject/);
+  assert.match(WIQL_ALL, /\[System\.AssignedTo\] = @me/);
+  assert.match(WIQL_ALL, /\[System\.State\] IN \('New', 'Active', 'Waiting', 'Reopen', 'Specify \/ Estimate'\)/);
+  assert.match(WIQL_ALL, /\[System\.ChangedDate\] >= @today - 30 ORDER BY \[System\.ChangedDate\] DESC$/);
+  assert.ok(HIDDEN_TYPES.every((name) => WIQL_ALL.includes(`'${name}'`)));
+});
+
+test("the account's organizations by name, each once", () => {
+  assert.deepEqual(orgNames({ value: [{ accountName: 'fabrikam' }, { accountName: 'contoso' }, { accountName: 'fabrikam' }, {}] }), ['contoso', 'fabrikam']);
+  assert.deepEqual(orgNames(null), []);
+  assert.equal(orgUrl('Acme AG'), 'https://dev.azure.com/Acme%20AG');
+});
+
 test('links to the project and to one work item', () => {
   assert.equal(recentUrl('contoso', 'Acme AG'), 'https://dev.azure.com/contoso/Acme%20AG/_workitems/recentlyupdated/');
   assert.equal(itemUrl('contoso', 'Acme AG', 42), 'https://dev.azure.com/contoso/Acme%20AG/_workitems/edit/42');
 });
 
 test('rows newest change first, deleted items left out', () => {
-  const f = (id, changed) => ({ id, fields: { 'System.WorkItemType': 'Task', 'System.Title': `T${id}`, 'System.State': 'New', 'System.ChangedDate': changed } });
-  const rows = toItems([f(1, '2026-01-01T10:00:00Z'), null, f(2, '2026-01-02T10:00:00Z'), f(3, '2026-01-01T12:00:00Z')]);
+  const f = (id, changed) => ({ id, fields: { 'System.TeamProject': 'Acme', 'System.WorkItemType': 'Task', 'System.Title': `T${id}`, 'System.State': 'New', 'System.ChangedDate': changed } });
+  const rows = toItems([f(1, '2026-01-01T10:00:00Z'), null, f(2, '2026-01-02T10:00:00Z'), f(3, '2026-01-01T12:00:00Z')], 'contoso');
   assert.deepEqual(rows.map(r => r.id), [2, 3, 1]);
-  assert.deepEqual(rows[0], { id: 2, type: 'Task', title: 'T2', state: 'New', changed: '2026-01-02T10:00:00Z' });
+  assert.deepEqual(rows[0], { id: 2, key: 'contoso/2', org: 'contoso', project: 'Acme', type: 'Task', title: 'T2', state: 'New', changed: '2026-01-02T10:00:00Z' });
 });
 
 test('type and state colors', () => {
