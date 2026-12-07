@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Updating herdr-nebula from Mod Manager shows a spinner while it runs and then the version it updated to (or why it failed), with no extra confirmation. The update copies the mods before it writes the layout that names them, and leaves the layout file alone when nothing in it changed (a write reloads it).
+
+### Fixed
+
+- Mod Manager on Windows: the list stayed empty with "could not list the mods: find …: FIND: Parameterformat falsch" (Windows' `find` searches text). Listing, installing, updating and removing mods now work there too, and Open folder and Open repo use Explorer and the default browser.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

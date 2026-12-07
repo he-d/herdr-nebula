@@ -6,6 +6,9 @@ import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, no
 export const REPO = "https://github.com/he-d/herdr-nebula.git";
 export const RECORD = "nebula-bar.update"; // { sha, layout }: what was applied last
 export const AVAILABLE = "nebula-bar.update-available"; // { sha, mods } while main is ahead of RECORD
+// How the last update applied goes, for Mod Manager: { state: "running" | "done" | "failed", at, sha?, error? }.
+export const PROGRESS = "nebula-bar.updating";
+const progress = (state, more) => setShared(PROGRESS, { state, at: Date.now(), ...more });
 const clone = () => `${home()}/.cache/herdr-nebula`;
 const short = (sha) => sha.slice(0, 7);
 
@@ -130,7 +133,9 @@ async function updateLayout(dir, blob) {
   if (mine?.background?.image) next.background = { ...next.background, image: mine.background.image };
   if (mine?.theme) next.theme = mine.theme;
   if (mine?.titlebar) next.titlebar = mine.titlebar;
-  await writeTextFile(file, JSON.stringify(next, null, 2) + "\n", raw);
+  // Writing the layout reloads it: only when something in it changed.
+  const text = JSON.stringify(next, null, 2) + "\n";
+  if (text !== raw) await writeTextFile(file, text, raw);
 }
 
 // Copies only files that differ, so unchanged mods don't reload.
@@ -151,28 +156,36 @@ async function copyFiles(dir, paths) {
   return r?.code === 0;
 }
 
-export const applyUpdate = () => inTurn(apply);
+// Mod Manager shows the run from the moment it is asked for, also while a check still holds the clone.
+export const applyUpdate = () => {
+  progress("running");
+  return inTurn(() => apply().catch((e) => fail(String(e?.message ?? e))));
+};
 
+function fail(error) {
+  progress("failed", { error });
+  notify({ title: "herdr-nebula update failed", body: error, level: "error" });
+}
+
+// The mods first, then the layout and keys that name them: a layout naming a mod that isn't
+// copied yet shows an error until it is.
 async function apply() {
-  if (!REPO) return;
+  if (!REPO) return progress("failed", { error: "updates are off" });
   const sha = await fetchMain();
   const blob = sha && (await git(["-C", clone(), "rev-parse", "HEAD:layouts/nebula.json"]));
-  if (!blob) {
-    notify({ title: "herdr-nebula update failed", body: "Could not fetch main.", level: "error" });
-    return;
-  }
-  await mergeKeys(clone());
-  await updateLayout(clone(), blob);
-  const failed = () => notify({ title: "herdr-nebula update failed", body: "Could not copy the files.", level: "error" });
+  if (!blob) return fail("Could not fetch main.");
   const others = (await git(["-C", clone(), "ls-tree", "--name-only", "HEAD", "mods/"]))?.split("\n").filter((m) => m !== "mods/nebula-bar") ?? [];
-  if (!others.length || !(await copyFiles(clone(), [...others, "themes", "backgrounds/nebula", "layouts/nebula.svg"]))) return failed();
+  if (!others.length || !(await copyFiles(clone(), [...others, "themes", "backgrounds/nebula", "layouts/nebula.svg"]))) return fail("Could not copy the files.");
+  await updateLayout(clone(), blob);
+  await mergeKeys(clone());
   // Herdr reloads the bar once its own files change, which may end this function: record first.
   const before = shared(RECORD);
   setShared(RECORD, { sha, layout: blob });
   setShared(AVAILABLE, null);
+  progress("done", { sha });
   notify({ title: "herdr-nebula updated", body: `Now at ${short(sha)}.`, level: "success" });
   if (!(await copyFiles(clone(), ["mods/nebula-bar"]))) {
     setShared(RECORD, before);
-    failed();
+    fail("Could not copy the files.");
   }
 }
