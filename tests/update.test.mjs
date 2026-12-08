@@ -29,11 +29,16 @@ async function scenario(platform, prefix) {
   const root = await mkdtemp(`${tmpdir()}/${prefix}`);
   const repo = `${root}/repo`, app = `${root}/app`;
   const store = {}, notes = [];
+  // What mods/nebula-a held each time the layout was written: the mods come first.
+  const layoutWrites = [];
   globalThis.updateTest = {
     home: () => root, appHome: () => app, window: () => ({ platform }),
     shared: (k) => store[k], setShared: (k, v) => { store[k] = v; }, notify: (n) => notes.push(n),
     readTextFile: (p) => readFile(p, 'utf8').catch(() => null),
-    writeTextFile: (p, text) => writeFile(p, text),
+    writeTextFile: async (p, text) => {
+      if (p.endsWith('layouts/nebula.json')) layoutWrites.push(await readFile(`${app}/mods/nebula-a/main.js`, 'utf8').catch(() => null));
+      return writeFile(p, text);
+    },
     exec: async (cmd, args) => {
       try { return { code: 0, ...(await execute(cmd, args)) }; }
       catch (error) { return { code: error.code || 1, stdout: '' }; }
@@ -68,6 +73,7 @@ async function scenario(platform, prefix) {
     assert.equal(store[mod.RECORD].sha, first);
     assert.equal(store[mod.AVAILABLE], null);
     assert.equal(notes.at(-1).level, 'success');
+    assert.deepEqual([store[mod.PROGRESS].state, store[mod.PROGRESS].sha], ['done', first], 'Mod Manager learns how it ended');
 
     await mod.checkUpdate();
     assert.equal(store[mod.AVAILABLE], null);
@@ -82,6 +88,14 @@ async function scenario(platform, prefix) {
     assert.deepEqual(await json('layouts/nebula.json'), { background: { image: 'mine.webp', fit: 'cover' }, theme: { dark: 'x', light: 'y' }, titlebar: 'system', v: 2 });
     assert.equal((await stat(`${app}/themes/x.json`)).mtimeMs, themeTime, 'unchanged files are not rewritten');
     assert.equal(store[mod.RECORD].sha, second);
+    assert.deepEqual(layoutWrites, ['a2'], 'the layout is written once, after the mods it names');
+
+    // Main changed only what the person chose (their wallpaper wins): the layout file would come out
+    // the same, so it is not written again (a write reloads it).
+    await commit(repo, { 'layouts/nebula.json': { background: { image: 'theirs2.webp', fit: 'cover' }, theme: 't', v: 2 }, 'mods/nebula-a/main.js': 'a2b' });
+    await mod.applyUpdate();
+    assert.equal(await readFile(`${app}/mods/nebula-a/main.js`, 'utf8'), 'a2b');
+    assert.equal(layoutWrites.length, 1);
 
     await writeFile(`${app}/layouts/nebula.json`, JSON.stringify({ background: { image: 'mine2.webp' }, v: 2 }));
     await commit(repo, { 'mods/nebula-a/main.js': 'a3' });

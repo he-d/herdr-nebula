@@ -5,8 +5,9 @@
 import { surface, button as uiButton, UI } from "./ui.js";
 import { View, div, uniform_list } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Scrollbar, VirtualListScrollHandle } from "gpui-base";
-import { exec, appHome, readTextFile, writeTextFile, shared, setShared, props, closeOverlay, notify, theme, run, knownAgents, settings } from "herdr";
+import { exec, appHome, readTextFile, writeTextFile, shared, setShared, props, closeOverlay, notify, theme, run, knownAgents, settings, window } from "herdr";
 import * as core from "./core.js";
+import { fileOps } from "./files.js";
 import { palette, readable } from "./palette.js";
 
 const RECORDS = "mod-manager.installed";
@@ -21,12 +22,14 @@ const HINTS = {
   review: [["y", "install"], ["o", "open repo"], ["esc", "cancel"]],
 };
 
+const platform = () => window()?.platform;
 const io = {
   exec: (cmd, args, opts) => exec(cmd, args, opts),
   readText: (path) => readTextFile(path),
   async writeText(path, text) {
     await writeTextFile(path, text, await readTextFile(path));
   },
+  files: fileOps((cmd, args, opts) => exec(cmd, args, opts), () => platform() === "windows"),
 };
 
 const anonymous = async (url) => {
@@ -45,6 +48,13 @@ const layoutUpdate = (mod) => {
   const ahead = shared("nebula-bar.update-available");
   return ahead?.mods?.includes(mod.name) ? ahead.sha : null;
 };
+// nebula-bar applies herdr-nebula's update and says how it goes: { state: "running" | "done" |
+// "failed", at, sha?, error? }. A run older than three minutes is one the bar's reload cut short.
+const layoutProgress = () => {
+  const p = shared("nebula-bar.updating");
+  return p && !(p.state === "running" && Date.now() - p.at > 180000) ? p : null;
+};
+const layoutRunning = () => layoutProgress()?.state === "running";
 
 // Two letters for a mod's tile: "nebula-mod-manager" -> "MM", "git-graph" -> "GG".
 const monogram = (name) => {
@@ -78,6 +88,8 @@ export default class ModManager extends View {
     this.review = null;
     this.searching = false;
     this.asking = null;
+    // The end of a layout update is shown once, until dismissed (also after the update reloaded this panel).
+    this.progressSeen = 0;
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
     this.input = InputState.new({ placeholder: "Type to filter" });
@@ -109,7 +121,7 @@ export default class ModManager extends View {
     cx.timer.after(100, () => this.handle.focus());
     cx.spawn(async (cx) => this.refresh(cx));
     // A panel closed while cloning can't clean up after itself; its clone goes the next time.
-    exec("find", [cacheDir(), "-mindepth", "1", "-maxdepth", "1", "-mmin", "+60", "-exec", "rm", "-rf", "{}", "+"]).catch(() => {});
+    io.files.removeOlderThan(cacheDir(), 60).catch(() => {});
     if (props()?.start === "market") {
       this.mode = "market";
       cx.spawn(async (cx) => this.loadMarket(cx, true));
@@ -124,7 +136,7 @@ export default class ModManager extends View {
 
   // Closing the panel mid-review leaves no clone behind.
   async close() {
-    if (this.review) await exec("rm", ["-rf", this.review.fetched.dir]);
+    if (this.review) await io.files.remove([this.review.fetched.dir]);
   }
 
   async refresh(cx) {
@@ -187,7 +199,7 @@ export default class ModManager extends View {
       const fetched = await core.fetchSource(io, source, cacheDir());
       const packages = core.findPackages(fetched.files);
       if (!packages.length) {
-        await exec("rm", ["-rf", fetched.dir]);
+        await io.files.remove([fetched.dir]);
         throw new Error(`${source} has no mods/<name>/main.js folder`);
       }
       this.review = { source, fetched, packages, at: 0, plan: null, pkg: null };
@@ -199,7 +211,7 @@ export default class ModManager extends View {
   async planFor(pkg) {
     const r = this.review;
     const record = records().find((x) => x.source === r.source && x.prefix === pkg.prefix) ?? null;
-    const layouts = (await exec("ls", [`${appHome()}/layouts`])).stdout.split("\n").filter(Boolean);
+    const layouts = await core.layoutNames(io, appHome());
     r.pkg = pkg;
     r.record = record;
     r.plan = await core.planInstall(io, {
@@ -209,7 +221,7 @@ export default class ModManager extends View {
   }
 
   async finishReview() {
-    if (this.review) await exec("rm", ["-rf", this.review.fetched.dir]);
+    if (this.review) await io.files.remove([this.review.fetched.dir]);
     this.review = null;
   }
 
@@ -270,7 +282,7 @@ export default class ModManager extends View {
         try {
           const pkg = core.findPackages(fetched.files).find((p) => p.prefix === rec.prefix);
           if (!pkg) { skipped.push(`${rec.source}: the package is gone from the repo`); continue; }
-          const layouts = (await exec("ls", [`${appHome()}/layouts`])).stdout.split("\n").filter(Boolean);
+          const layouts = await core.layoutNames(io, appHome());
           const plan = await core.planInstall(io, { appHome: appHome(), dir: fetched.dir, pkg, record: rec, existingMods: this.mods.map((m) => m.name), existingLayouts: layouts });
           const before = new Set(rec.risks ?? []);
           const fresh = plan.risks.map((x) => x.label).filter((l) => !before.has(l));
@@ -280,7 +292,7 @@ export default class ModManager extends View {
           this.updates[rec.source] = null;
           done.push(pkg.name);
         } finally {
-          await exec("rm", ["-rf", fetched.dir]);
+          await io.files.remove([fetched.dir]);
         }
       }
       this.mods = await core.listMods(io, { appHome: appHome(), records: records() });
@@ -324,8 +336,14 @@ export default class ModManager extends View {
     this.scroll.scroll_to_item(this.at);
   }
 
+  // A web page or a folder, with what the system opens them in.
   openUrl(url) {
-    exec("xdg-open", [url]).catch(() => exec("open", [url]));
+    const p = platform();
+    const web = /^https?:\/\//i.test(url);
+    const opened = p === "windows"
+      ? (web ? exec("rundll32.exe", ["url.dll,FileProtocolHandler", url]) : exec("explorer.exe", [url.replace(/\//g, "\\")]))
+      : exec(p === "macos" ? "open" : "xdg-open", [url]);
+    opened.catch(() => this.say(`Could not open ${url}.`, "error"));
   }
 
   ask(mod) {
@@ -334,11 +352,15 @@ export default class ModManager extends View {
     this.askInput.focus();
   }
 
+  // herdr-nebula's update runs in nebula-bar; the banner follows it (layoutProgress).
+  updateLayout() {
+    if (layoutRunning()) return this.say("herdr-nebula is already updating.");
+    this.message = null;
+    run("nebula-bar.update");
+  }
+
   update(cx, mod) {
-    if (layoutUpdate(mod)) {
-      run("nebula-bar.update");
-      return this.say("Updating herdr-nebula…");
-    }
+    if (layoutUpdate(mod)) return this.updateLayout();
     if (mod.kind !== "installed") this.say(mod.kind === "herdr" ? "Herdr's own mods update with the app." : "Only mods installed here have a source to update from.");
     else cx.spawn(async (cx) => this.startReview(cx, mod.record.source));
   }
@@ -348,13 +370,13 @@ export default class ModManager extends View {
     const layout = Boolean(shared("nebula-bar.update-available"));
     const names = [...pending.map((r) => r.mods.join("+")), ...(layout ? ["herdr-nebula"] : [])];
     if (!names.length) return this.say("Everything is up to date.", "ok");
+    // The layout's own update needs no review: it comes from the repository the layout was installed from.
+    if (!pending.length) return this.updateLayout();
     this.confirm = {
       text: `Update ${names.length} package(s): ${names.join(", ")}?`,
       run: (cx) => {
-        if (layout) run("nebula-bar.update");
-        if (pending.length) return this.updateAll(cx, pending);
-        this.say("Updating herdr-nebula…");
-        cx.notify();
+        if (layout) this.updateLayout();
+        return this.updateAll(cx, pending);
       },
     };
   }
@@ -573,10 +595,19 @@ export default class ModManager extends View {
   }
 
   banner(p) {
-    if (this.busy) {
+    const lp = layoutProgress();
+    const busy = this.busy ?? (lp?.state === "running" ? "Updating herdr-nebula: fetching main, then copying what changed…" : null);
+    if (busy) {
       return h_flex().role("status").gap(12).items_center().px(16).h(44).rounded(6).bg(p.card).border_1().border_color(p.border)
         .child(div().text_size(12).text_color(p.busy).frames(SPINNER, 80))
-        .child(div().text_size(12.5).text_color(p.fg).child(this.busy));
+        .child(div().text_size(12.5).text_color(p.fg).child(busy));
+    }
+    // How the last layout update ended, for a minute after it ended, until dismissed.
+    if (!this.confirm && !this.message && lp && lp.at > this.progressSeen && Date.now() - lp.at < 60000) {
+      const ok = lp.state === "done";
+      return this.notice(p, ok ? "ok" : "error",
+        ok ? `herdr-nebula updated to ${short(lp.sha)}.` : `herdr-nebula update failed: ${lp.error ?? "unknown error"}`,
+        () => { this.progressSeen = lp.at; });
     }
     if (this.confirm) {
       const c = this.confirm;
@@ -586,18 +617,20 @@ export default class ModManager extends View {
         .child(this.button(p, "confirm-yes", "Yes", "y", (cx) => this.answer(cx, true), c.danger ? "danger" : "primary"))
         .child(this.button(p, "confirm-no", "No", "n", (cx) => this.answer(cx, false)));
     }
-    if (this.message) {
-      const [glyph, color] = { ok: ["✓", p.ok], error: ["!", p.warn], info: ["i", p.accent] }[this.level] ?? ["i", p.accent];
-      return h_flex().role(this.level === "error" ? "alert" : "status").gap(12).items_center().px(16).py(10).rounded(6).bg(p.card)
-        .border_1().border_color(color)
-        .child(div().w(22).h(22).flex_none().flex().items_center().justify_center().rounded(6).border_1().border_color(color)
-          .text_size(11.5).font_semibold().text_color(color).child(glyph))
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).text_color(p.fg).child(this.message))
-        .child(h_flex().id("dismiss-message").role("button").accessibility_label("Dismiss message").cursor_pointer().px(8).h(28).items_center()
-          .rounded(6).hover((s) => s.bg(p.hover)).text_size(12).text_color(p.muted).child("Dismiss")
-          .on_click((_e, cx) => { this.message = null; cx.notify(); }));
-    }
+    if (this.message) return this.notice(p, this.level, this.message, () => { this.message = null; });
     return null;
+  }
+
+  notice(p, level, text, dismiss) {
+    const [glyph, color] = { ok: ["✓", p.ok], error: ["!", p.warn], info: ["i", p.accent] }[level] ?? ["i", p.accent];
+    return h_flex().role(level === "error" ? "alert" : "status").gap(12).items_center().px(16).py(10).rounded(6).bg(p.card)
+      .border_1().border_color(color)
+      .child(div().w(22).h(22).flex_none().flex().items_center().justify_center().rounded(6).border_1().border_color(color)
+        .text_size(11.5).font_semibold().text_color(color).child(glyph))
+      .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).text_color(p.fg).child(text))
+      .child(h_flex().id("dismiss-message").role("button").accessibility_label("Dismiss message").cursor_pointer().px(8).h(28).items_center()
+        .rounded(6).hover((s) => s.bg(p.hover)).text_size(12).text_color(p.muted).child("Dismiss")
+        .on_click((_e, cx) => { dismiss(); cx.notify(); }));
   }
 
   searchBox(p) {

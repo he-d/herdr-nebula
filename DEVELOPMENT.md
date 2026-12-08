@@ -19,7 +19,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Section focus, fading, list keys (shared) | `ui/section.js`, then `npm run sync-ui` |
 | Section keys `alt-s/a/f/g/d` (show the section, ask it for the keyboard; again closes the panel) | `mods/nebula-bar/main.js` (`focusSection`) |
 | Wallpaper (desktop picture or the layout's), next-wallpaper command | `mods/nebula-bar/main.js`, `mods/nebula-bar/wallpaper.js` |
-| Self-update from this repo (`REPO`; on Windows the PowerShell copy and removal) | `mods/nebula-bar/update.js` |
+| Self-update from this repo (`REPO`; on Windows the PowerShell copy and removal; order: mods, then layout and keys; `nebula-bar.updating` for Mod Manager) | `mods/nebula-bar/update.js` |
 | Files tree, preview, editor and save | `mods/nebula-files/main.js` |
 | Spaces list | `mods/nebula-spaces/main.js` |
 | Agents list | `mods/nebula-agents/main.js` |
@@ -41,8 +41,9 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Layout, theme, appearance, font pickers | `mods/nebula-settings/look.js` |
 | Settings buttons, rows, toggles, steppers | `mods/nebula-settings/controls.js` |
 | Mod installation, updates, removal | `mods/nebula-mod-manager/core.js` |
+| Mod Manager's folder work: list, copy, remove (`sh`/`cp`/`rm`, on Windows .NET through PowerShell `-EncodedCommand`; links never followed) | `mods/nebula-mod-manager/files.js` |
 | Mod Manager text contrast and colors | `mods/nebula-mod-manager/palette.js` |
-| Mod Manager navigation and display | `mods/nebula-mod-manager/main.js` |
+| Mod Manager navigation and display; the herdr-nebula update's spinner and result (`layoutProgress`) | `mods/nebula-mod-manager/main.js` |
 | Files, Changes, DevOps and GitHub buttons, reopen closed tab: snapshot and reopen key | `mods/nebula-tabs/main.js` |
 | DevOps panel: sign-in (az), REST calls, list, detail and keys | `mods/nebula-devops/main.js` |
 | DevOps: remote parsing, shown states (`STATES`), query (`@me`; `WIQL_ALL` for All), organizations, rows, detail fields and mentions | `mods/nebula-devops/ado.js` |
@@ -75,7 +76,9 @@ Herdr rejects imports outside a mod folder. `scripts/sync-ui.mjs` copies the sha
 
 ## Check changes
 
-From the repo root, run `npm test` (Node's built-in runner, no install step; provider tests use fake login files and HTTP responses). On Windows, 17 tests fail before any change because they need Linux (`/proc`, `sh`, `python3`, symlinks, `file://` paths); compare the failing set with that.
+From the repo root, run `npm test` (Node's built-in runner, no install step; provider tests use fake login files and HTTP responses). On Windows, 11 tests fail before any change because they need Linux (`/proc`, `sh`, `python3`, `file://` paths): reopen and agent sessions, GNOME wallpapers, the safe-close coordinator and the commit graph. Compare the failing set with that.
+
+Everything has to work on Windows, Linux and macOS. Code that runs programs branches on `window()?.platform` ("windows", "macos", else Linux): PowerShell with .NET on Windows, POSIX `sh` and tools without GNU-only flags elsewhere. Tests run the real tools of the platform they run on. On Windows, `NEBULA_UNIX_TOOLS=1 node --test tests/mod-manager-core.test.mjs` also runs Mod Manager's Linux/macOS commands, with Git for Windows' `sh`, `cp` and `rm`.
 
 Copy changed mods to `~/.config/herdr-app/mods/` and check each one:
 

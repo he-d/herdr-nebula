@@ -1,5 +1,6 @@
 // Everything the manager does to files, with no dependency on the Herdr runtime: the view passes
-// `io` (exec, readText, writeText) so the same code runs under `node --test` against real git.
+// `io` (exec, readText, writeText, and `files` from files.js for folders) so the same code runs
+// under `node --test` against real git.
 
 export const MARKET_TOPIC = "herdr-mod";
 
@@ -56,13 +57,13 @@ async function run(io, cmd, args, opts) {
 }
 
 export function repoUrl(fullName) {
-  return /^(https?|file|git):|^\//.test(fullName) ? fullName : `https://github.com/${fullName}.git`;
+  return /^(https?|file|git):|^\/|^[A-Za-z]:[\\/]/.test(fullName) ? fullName : `https://github.com/${fullName}.git`;
 }
 
 // Shallow clone into a fresh folder under `cacheDir`; returns the folder, commit and tracked files.
 export async function fetchSource(io, source, cacheDir) {
   const dir = `${cacheDir}/${source.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+/, "")}-${Date.now()}`;
-  await run(io, "mkdir", ["-p", cacheDir]);
+  await io.files.makeDirs([cacheDir]);
   await run(io, "git", ["clone", "-q", "--depth", "1", repoUrl(source), dir]);
   const sha = (await run(io, "git", ["-C", dir, "rev-parse", "HEAD"])).trim();
   const files = (await run(io, "git", ["-C", dir, "ls-files"])).split("\n").filter(Boolean);
@@ -131,11 +132,12 @@ async function writeKeys(io, appHome, change) {
 // update, the package's previous folders are removed first, and only those.
 export async function applyInstall(io, { appHome, plan, source, prefix, sha, record }) {
   if (plan.clashes.length) throw new Error(`already exists: ${plan.clashes.join(", ")}`);
-  for (const m of record?.mods ?? []) await run(io, "rm", ["-rf", `${appHome}/mods/${m}`]);
-  for (const l of record?.layouts ?? []) await run(io, "rm", ["-f", `${appHome}/layouts/${l}`]);
-  await run(io, "mkdir", ["-p", `${appHome}/mods`, `${appHome}/layouts`]);
-  for (const m of plan.mods) await run(io, "cp", ["-R", `${plan.base}/mods/${m}`, `${appHome}/mods/${m}`]);
-  for (const l of plan.layouts) await run(io, "cp", [`${plan.base}/layouts/${l}`, `${appHome}/layouts/${l}`]);
+  await io.files.remove([...(record?.mods ?? []).map((m) => `${appHome}/mods/${m}`), ...(record?.layouts ?? []).map((l) => `${appHome}/layouts/${l}`)]);
+  await io.files.makeDirs([`${appHome}/mods`, `${appHome}/layouts`]);
+  await io.files.copy([
+    ...plan.mods.map((m) => [`${plan.base}/mods/${m}`, `${appHome}/mods/${m}`]),
+    ...plan.layouts.map((l) => [`${plan.base}/layouts/${l}`, `${appHome}/layouts/${l}`]),
+  ]);
   const keys = [...(record?.keys ?? []).filter((k) => !plan.keyConflicts.some((c) => c.section === k.section && c.key === k.key)), ...plan.keyAdds];
   if (plan.keyAdds.length) {
     await writeKeys(io, appHome, (all) => {
@@ -166,8 +168,7 @@ export async function checkMods(io, appHome, mods) {
 // Removes what the record says the manager installed. A key is removed only while it still runs
 // the action the package added: one the person rebound since then stays.
 export async function uninstall(io, { appHome, record }) {
-  for (const m of record.mods) await run(io, "rm", ["-rf", `${appHome}/mods/${m}`]);
-  for (const l of record.layouts ?? []) await run(io, "rm", ["-f", `${appHome}/layouts/${l}`]);
+  await io.files.remove([...record.mods.map((m) => `${appHome}/mods/${m}`), ...(record.layouts ?? []).map((l) => `${appHome}/layouts/${l}`)]);
   if (record.keys?.length) {
     await writeKeys(io, appHome, (all) => {
       for (const k of record.keys) {
@@ -177,24 +178,26 @@ export async function uninstall(io, { appHome, record }) {
   }
 }
 
-// A mod the manager did not install: a symlink is only unlinked, the folder it points to stays.
-export async function removeLocal(io, { appHome, name, symlink }) {
-  await run(io, "rm", symlink ? [`${appHome}/mods/${name}`] : ["-rf", `${appHome}/mods/${name}`]);
+// A mod the manager did not install: a symlink is only unlinked, the folder it points to stays
+// (files.js never follows a link).
+export async function removeLocal(io, { appHome, name }) {
+  await io.files.remove([`${appHome}/mods/${name}`]);
+}
+
+// The layout files the person has, to spot a clash.
+export async function layoutNames(io, appHome) {
+  return (await io.files.list(`${appHome}/layouts`)).filter((e) => e.kind === "file").map((e) => e.name);
 }
 
 // The person's mods folder: Herdr's own (listed in installed.json), the manager's and the rest.
 export async function listMods(io, { appHome, records }) {
   const shipped = Object.keys(parseKeys(await io.readText(`${appHome}/installed.json`)));
-  const out = await run(io, "find", [`${appHome}/mods`, "-mindepth", "1", "-maxdepth", "1", "(", "-type", "d", "-o", "-type", "l", ")"]);
-  const links = new Set(
-    (await run(io, "find", [`${appHome}/mods`, "-mindepth", "1", "-maxdepth", "1", "-type", "l"])).split("\n").filter(Boolean).map((p) => p.split("/").at(-1)),
-  );
+  const entries = (await io.files.list(`${appHome}/mods`)).filter((e) => e.kind !== "file");
+  const links = new Set(entries.filter((e) => e.kind === "link").map((e) => e.name));
   const owner = new Map();
   for (const r of records) for (const m of r.mods) owner.set(m, r);
-  return out
-    .split("\n")
-    .filter(Boolean)
-    .map((p) => p.split("/").at(-1))
+  return entries
+    .map((e) => e.name)
     .filter((name) => !name.startsWith("."))
     .sort()
     .map((name) => ({

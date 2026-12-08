@@ -5,13 +5,20 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlin
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import * as core from "../mods/nebula-mod-manager/core.js";
+import { fileOps, psQuote, encodeCommand } from "../mods/nebula-mod-manager/files.js";
 
+// NEBULA_UNIX_TOOLS=1 runs the Linux/macOS commands on Windows too, with Git for Windows' sh, cp and rm.
+const windows = process.platform === "win32" && !process.env.NEBULA_UNIX_TOOLS;
+const linkType = process.platform === "win32" ? "junction" : "dir";
+const exec = async (cmd, args, opts) => {
+  if (cmd === "herdr-app") return { code: args[1].endsWith("/broken") ? 1 : 0, stdout: "", stderr: "SyntaxError (test)" };
+  const r = spawnSync(cmd, args, { cwd: opts?.cwd, encoding: "utf8" });
+  return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+};
+// The real tools of this platform: sh, cp and rm here, PowerShell on Windows.
 const io = {
-  async exec(cmd, args, opts) {
-    if (cmd === "herdr-app") return { code: args[1].endsWith("/broken") ? 1 : 0, stdout: "", stderr: "SyntaxError (test)" };
-    const r = spawnSync(cmd, args, { cwd: opts?.cwd, encoding: "utf8" });
-    return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-  },
+  exec,
+  files: fileOps(exec, () => windows),
   async readText(path) {
     return existsSync(path) ? readFileSync(path, "utf8") : null;
   },
@@ -173,10 +180,11 @@ test("removing a local symlinked mod only unlinks it", async () => {
   const app = home();
   const target = mkdtempSync(join(tmpdir(), "mm-target-"));
   put(target, { "main.js": "keep me" });
-  symlinkSync(target, join(app, "mods/linked"));
+  // A junction on Windows: a directory symlink there needs admin rights or developer mode.
+  symlinkSync(target, join(app, "mods/linked"), linkType);
   const mods = await core.listMods(io, { appHome: app, records: [] });
   assert.equal(mods.find((m) => m.name === "linked").symlink, true);
-  await core.removeLocal(io, { appHome: app, name: "linked", symlink: true });
+  await core.removeLocal(io, { appHome: app, name: "linked" });
   assert.throws(() => lstatSync(join(app, "mods/linked")));
   assert.equal(readFileSync(join(target, "main.js"), "utf8"), "keep me");
 });
@@ -205,4 +213,41 @@ test("market search goes through gh, and anonymously when gh fails", async () =>
     core.searchMarket(noGh, {}, async () => ({ status: 403, text: JSON.stringify({ message: "API rate limit exceeded" }) })),
     /403: API rate limit exceeded \(gh: gh not found\)/,
   );
+});
+
+test("repoUrl keeps a Windows folder as it is", () => {
+  assert.equal(core.repoUrl("C:\\Users\\ann\\mods-repo"), "C:\\Users\\ann\\mods-repo");
+  assert.equal(core.repoUrl("C:/Users/ann/mods-repo"), "C:/Users/ann/mods-repo");
+});
+
+// The folder work with this platform's real tools, in a folder whose path has a space, an
+// apostrophe and an umlaut, as home folders have: what listing, copying and removing must survive.
+test("folders are listed, copied and removed with this platform's tools, links never followed", async () => {
+  const root = mkdtempSync(join(tmpdir(), "mm files it's \u00fc-"));
+  const f = io.files;
+  put(root, { "src/a b/x.txt": "x", "src/a b/deep/y.txt": "y", "src/z.json": "{}", "keep/main.js": "keep me", "old/q": "q" });
+  mkdirSync(join(root, "empty"));
+  symlinkSync(join(root, "keep"), join(root, "src/link"), linkType);
+  const names = async (dir) => (await f.list(dir)).map((e) => `${e.kind}:${e.name}`).sort();
+  assert.deepEqual(await names(join(root, "src")), ["dir:a b", "file:z.json", "link:link"]);
+  assert.deepEqual(await f.list(join(root, "missing")), [], "a missing folder lists nothing");
+
+  await f.makeDirs([join(root, "made/deeper"), join(root, "made2")]);
+  assert.ok(existsSync(join(root, "made/deeper")) && existsSync(join(root, "made2")));
+  await f.copy([[join(root, "src/a b"), join(root, "copy/a b")], [join(root, "src/z.json"), join(root, "copy/z.json")]]);
+  assert.equal(readFileSync(join(root, "copy/a b/deep/y.txt"), "utf8"), "y");
+  assert.equal(readFileSync(join(root, "copy/z.json"), "utf8"), "{}");
+
+  // git makes its object files read-only.
+  if (process.platform === "win32") execFileSync("attrib", ["+R", join(root, "src/a b/deep/y.txt")]);
+  await f.remove([join(root, "src/link"), join(root, "src"), join(root, "copy/z.json"), join(root, "not-there")]);
+  assert.ok(!existsSync(join(root, "src")) && !existsSync(join(root, "copy/z.json")));
+  assert.equal(readFileSync(join(root, "keep/main.js"), "utf8"), "keep me", "a link's target stays");
+  await f.removeOlderThan(root, 60);
+  assert.ok(existsSync(join(root, "keep")), "nothing there is an hour old");
+});
+
+test("PowerShell gets each path as one literal and the script encoded", () => {
+  assert.equal(psQuote("C:/Users/it's \u2018x\u2019"), "'C:\\Users\\it''s \u2018\u2018x\u2019\u2019'");
+  for (const s of ["ab", "abc", "Gr\u00fc\u00dfe 'x' \"y\" \u2713", ""]) assert.equal(encodeCommand(s), Buffer.from(s, "utf16le").toString("base64"));
 });

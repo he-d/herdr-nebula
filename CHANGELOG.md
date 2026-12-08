@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-07
+
+### Changed
+
+- Updating herdr-nebula from Mod Manager shows a spinner while it runs and then the version it updated to (or why it failed), with no extra confirmation. The update copies the mods before it writes the layout that names them, and leaves the layout file alone when nothing in it changed (a write reloads it).
+
+### Fixed
+
+- Mod Manager on Windows: the list stayed empty with "could not list the mods: find …: FIND: Parameterformat falsch" (Windows' `find` searches text). Listing, installing, updating and removing mods now work there too, and Open folder and Open repo use Explorer and the default browser.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added
@@ -52,7 +62,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.
 
-[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/he-d/herdr-nebula/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/he-d/herdr-nebula/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/he-d/herdr-nebula/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/he-d/herdr-nebula/releases/tag/v1.0.0
