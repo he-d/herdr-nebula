@@ -16,12 +16,43 @@ function harness() {
     openOverlay: spec => { state.dialogs.push(spec); return 'dialog-id'; },
     layout: () => state.layout,
     exec: (...args) => state.calls.push(['exec', ...args]),
+    panes: () => [
+      { pane: 'p1', name: null, status: 'working' },
+      { pane: 'p2', name: 'logs', status: null },
+    ],
+    settings: () => state.settings ?? {},
   };
   vm.createContext(context);
   const source = readFileSync(new URL('../ui/actions.js', import.meta.url), 'utf8').replace(/^import .*\n/gm, '').replaceAll('export ', '');
-  vm.runInContext(source + '\nglobalThis.action = runNebula;', context);
-  return { state, context, action: context.action };
+  vm.runInContext(source + '\nglobalThis.action = runNebula; globalThis.copy = copySelection;', context);
+  return { state, context, action: context.action, copy: context.copy };
 }
+
+test('renaming an agent asks for the name of its pane, nothing else', () => {
+  const { state, action } = harness();
+  action('pane.rename', { pane: 'p1' });
+  action('pane.rename', { pane: 'p2' });
+  action('pane.rename', { pane: 'gone' });
+  assert.equal(state.dialogs.length, 2);
+  assert.equal(state.dialogs[0].props.title, 'Rename agent');
+  assert.equal(state.dialogs[0].props.value, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(state.dialogs[0].props.command)), { name: 'pane.rename', args: { pane: 'p1' } });
+  assert.equal(state.dialogs[1].props.title, 'Rename pane');
+  assert.equal(state.dialogs[1].props.value, 'logs');
+  action('pane.rename', { pane: 'p1', name: 'reviewer' });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.calls)), [['pane.rename', { pane: 'p1', name: 'reviewer' }]]);
+});
+
+test('a selection is copied unless Herdr copy_on_select is off', () => {
+  const { state, copy } = harness();
+  const written = [];
+  const cx = { write_to_clipboard: (text) => written.push(text) };
+  assert.equal(copy('some text', cx), true);
+  assert.equal(copy('', cx), false);
+  state.settings = { copy_on_select: false };
+  assert.equal(copy('more', cx), false);
+  assert.deepEqual(written, ['some text']);
+});
 
 test('space close asks first and captures its target before focus changes', () => {
   const { state, action } = harness();

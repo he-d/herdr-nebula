@@ -1,6 +1,7 @@
 // How much of your subscription is used: the current session and the week (Claude: all models),
 // as Claude Code's /usage and Codex's /status say. Shows the provider of the focused agent (Claude
-// Code → Claude, Codex → ChatGPT); a click switches to the other signed-in one. Reads the agents'
+// Code → Claude, Codex → ChatGPT); a click or the ‹ › beside the reset time switches to another
+// signed-in one. Reads the agents'
 // own logins (nothing to set up); the tokens stay in memory and go only to their provider.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -39,11 +40,13 @@ export default class Usage extends View {
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(60000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
-    // `herdr-app do nebula-usage.next` (what a click does) and `nebula-usage.refresh` (every provider, now).
+    // `herdr-app do nebula-usage.next` (what a click or › does), `nebula-usage.prev` (‹) and
+    // `nebula-usage.refresh` (every provider, now).
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "next") this.next(cx);
+        if (command === "prev") this.next(cx, -1);
         if (command === "refresh") for (const id of PROVIDER_IDS) this.refresh(cx, id);
         cx.notify();
       }
@@ -148,11 +151,12 @@ export default class Usage extends View {
     return PROVIDER_IDS.find((id) => this.data[id]) ?? PROVIDER_IDS.find((id) => this.data[id] === undefined) ?? null;
   }
 
-  next(cx) {
+  // The next signed-in provider (`by` 1), or the one before (-1).
+  next(cx, by = 1) {
     const signed = PROVIDER_IDS.filter((id) => this.data[id]);
     if (!signed.length) return this.refresh(cx);
-    const at = signed.indexOf(this.shown());
-    this.choose(signed[(at + 1) % signed.length], cx);
+    const at = signed.indexOf(this.shown()), n = signed.length;
+    this.choose(signed[at < 0 ? (by > 0 ? 0 : n - 1) : (((at + by) % n) + n) % n], cx);
     this.refresh(cx, this.provider);
     cx.notify();
   }
@@ -183,7 +187,7 @@ export default class Usage extends View {
       d?.stale ? `As of ${typeof d.stale === "number" ? `${ago(d.stale)} ago` : "Codex's last session"}: no answer from ChatGPT` : null,
       d?.error ?? null,
       !id ? "Sign in to Claude Code or Codex to see its usage here." : null,
-      signedIn.length > 1 ? "Click: show the other subscription" : "Click: refresh",
+      signedIn.length > 1 ? "Click or ‹ ›: show another subscription" : "Click: refresh",
     ].filter(Boolean).join("\n");
     this.publish(id && p ? [`${p.name.toUpperCase()} ${(d?.plan ?? "").toUpperCase()}`.trim(), ...windows.slice(0, 2).map((w) => `${w.label}  ${w.percent}%`)] : [], cx);
     const base = v_flex().id("nebula-usage").size_full().justify_center().bg(t.chrome).rounded(8).cursor_pointer().tooltip(tip)
@@ -197,13 +201,21 @@ export default class Usage extends View {
         .children(windows.map((w) => div().text_color(this.color(t, w.percent)).child(`${w.percent}%`)));
     }
 
+    // ‹ and › after the reset time: the subscription before or after this one (with two signed in).
+    const arrow = (by) => div().id(by < 0 ? "usage-prev" : "usage-next").flex_none().size(14).flex().items_center().justify_center()
+      .rounded(4).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.foreground + "14").text_color(t.foreground))
+      .tooltip(by < 0 ? "Previous subscription" : "Next subscription")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.next(cx, by); })
+      .child(svg(`mods/nebula-chrome/chevron-${by < 0 ? "left" : "right"}.svg`).size(10));
     const head = h_flex().h(14).flex_none().gap(6).items_center().text_size(10.5)
       .child(div().flex_none().text_color(t.muted).child(p ? p.name.toUpperCase() : "USAGE"))
       .when(Boolean(d?.plan), (e) => e.child(div().flex_none().text_color(t.dim).child(d.plan.toUpperCase())))
       .child(div().flex_1())
       .when(Boolean(this.busy[id]), (e) => e.child(svg("mods/nebula-usage/spinner.svg").size(10).text_color(t.dim).spin(900)))
       .when(Boolean(d?.stale), (e) => e.child(div().flex_none().text_color(t.dim).child(typeof d.stale === "number" ? `${ago(d.stale)} ago` : "last seen")))
-      .when(!d?.stale && Boolean(windows[0]?.resets), (e) => e.child(div().flex_none().text_color(t.dim).child(`resets ${resetText(windows[0].resets)}`)));
+      .when(!d?.stale && Boolean(windows[0]?.resets), (e) => e.child(div().flex_none().text_color(t.dim).child(`resets ${resetText(windows[0].resets)}`)))
+      .when(signedIn.length > 1, (e) => e.child(h_flex().flex_none().gap(1).mr(-4).child(arrow(-1)).child(arrow(1))));
     const note = (text, color) => div().h(14).flex_none().min_w(0).truncate().text_size(11).text_color(color).child(text);
     return base.px(12).py(8).gap(5)
       .child(head)

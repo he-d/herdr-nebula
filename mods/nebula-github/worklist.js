@@ -5,6 +5,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { spaces, panes, focused, exec, window, home, settings } from "herdr";
 import { ago, cleanHtml, cleanMarkdown, isBlank } from "./text.js";
+import { copySelection } from "./ui-actions.js";
 
 // The focused terminal's folder and the machine it runs on.
 export function here() {
@@ -61,11 +62,12 @@ export function chip(t, id, label, icon, onClick, tip) {
     .when(Boolean(icon), (e) => e.child(svg(icon).size(12))).when(Boolean(label), (e) => e.child(label));
 }
 
-// Rich text from the service: "markdown", else HTML. Links open in the browser.
+// Rich text from the service: "markdown", else HTML. Links open in the browser; what you select
+// is copied (ui/actions.js).
 export function rich(t, id, text, format) {
   const view = format === "markdown" ? TextView.markdown(id, cleanMarkdown(text)) : TextView.html(id, cleanHtml(text));
   return div().w_full().min_w(0).text_size(12.5).line_height("19px").text_color(t.foreground)
-    .child(view.selectable(true).on_link_click((url) => openUrl(url)));
+    .child(view.selectable(true).on_link_click((url) => openUrl(url)).on_selection_change((s, cx) => s?.position && copySelection(s.text, cx)));
 }
 
 // The list on top, the detail below; the line between them drags (its height is kept per mod).

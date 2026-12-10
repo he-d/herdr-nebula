@@ -149,7 +149,8 @@ export default class NebulaBar extends View {
     }
     const space = list.find((s) => s.active);
     const cwd = focused()?.cwd;
-    const here = cwd ? (cwd === home() ? "~" : cwd.split("/").filter(Boolean).pop()) : null;
+    // Windows folders come with backslashes.
+    const here = cwd ? (cwd === home() ? "~" : cwd.split(/[\\/]/).filter(Boolean).pop()) : null;
     const sep = () => div().flex_none().mx(10).text_color(t.border).child("│");
     // macOS draws its window buttons over this corner; leave them room.
     const w = window();

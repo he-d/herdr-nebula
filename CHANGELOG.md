@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Agents as planets: each agent in the agents list is a glowing planet in its program's colour (Claude Code orange, Codex blue, Pi pink, others yellow) with the program's icon on it. Working, a moon circles it and its clouds turn; a question, a violet ring pulses; done, a green ring; idle, dim and still. They replace the program icons and status dots; "Needs you" is violet now and the "done" header green.
+- Agents: a name of your own for an agent: double-click its row, `r` in the agents list, or its new right-click menu (Rename, Pin to the top). It is Herdr's name for the agent's pane; the agent and its session keep theirs. Terminal panes' right-click menus have Rename too.
+- Copy on select in the panels: text selected with the mouse in the Files preview or a work item (DevOps, GitHub) is copied when you let go, as in the terminal. Herdr's `copy_on_select: false` switches it off.
+- Usage: `‹` and `›` next to the reset time switch between the signed-in subscriptions (`nebula-usage.prev` is new).
+
+### Changed
+
+- Spaces keep their order: an agent's activity no longer moves its space to the top. A worktree's space still sits under its checkout's.
+
+### Fixed
+
+- Windows: the agents list, the top bar, tabs and pane headers showed a folder as its whole path (`C:\Users\…`) instead of its name; pane headers now shorten the home folder to `~` there too.
+
 ## [1.2.1] - 2026-12-07
 
 ### Changed
