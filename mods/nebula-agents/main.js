@@ -1,11 +1,15 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
-// A viewed done agent stays in Done until left.
+// A viewed done agent stays in Done until left. A double-click (or `r`) renames one, a right-click
+// shows its menu: the name is Herdr's for its pane, so the agent and its session keep theirs.
 
 import { surface, menuRow } from "./ui.js";
 import { ScrollRail } from "./scroll-rail.js";
 import { takeFocus, leave, fade, step } from "./section.js";
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { requestClose } from "./close.js";
+import { runNebula } from "./ui-actions.js";
+import { planet } from "./planet.js";
+import { stateColor } from "./planet-kind.js";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, home } from "herdr";
 
@@ -72,12 +76,6 @@ function duration(ms) {
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
-}
-
-// The agent's icon from the app's program table: a one-color glyph or a picture.
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
 export default class Agents extends View {
@@ -189,7 +187,6 @@ export default class Agents extends View {
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
-    const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
@@ -213,9 +210,9 @@ export default class Agents extends View {
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
-      .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
+      .child(div().mr(8).child(planet(t, k, st, 14, { mark: false })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
-      .child(this.status(t, { status: st }, compact))
+      .when(st === "blocked", (el) => el.child(this.status(t, { status: st }, compact)))
       .when(this.hovered === k.address || this.arming === k.address, (el) => el.child(this.closer(t, k.address, st)));
   }
 
@@ -249,20 +246,31 @@ export default class Agents extends View {
       .child(svg("mods/nebula-chrome/x.svg").size(13));
   }
 
-  // compact: a ! for blocked where a header already says "Needs you".
+  // A row's planet shows its state; this is the "Needs you" sign beside one with a question, and a
+  // folded group's most urgent state. compact: a ! where a header already says "Needs you".
   status(t, a, compact = false) {
-    const color = t[a.status] ?? t.dim;
-    if (a.status === "working") return div().size(7).mx(3).flex_none().rounded(6).bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1200 });
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(6).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(6).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+    const color = stateColor(t, a.status), ask = stateColor(t, "blocked");
+    if (a.status === "working") return div().size(7).mx(3).flex_none().rounded(6).bg(color).loop("opacity", { from: 0.35, to: 1, period: 1200 });
+    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(6).bg(ask + "30").text_size(10.5).font_bold().text_color(ask).flex().items_center().justify_center().child("!");
+    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(6).bg(ask + "30").text_size(10.5).font_semibold().text_color(ask).flex().items_center().child("Needs you");
     // Idle: a hollow square; done: a filled one.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(6).border(1).border_color(t.idle ?? t.dim);
     return div().size(7).mx(3).flex_none().rounded(6).bg(a.status === "done" ? color : t.dim + "00");
   }
 
+  // Herdr's name for the agent's pane (runNebula asks for it). Only the list and the pane show it.
+  rename(pane) {
+    if (pane) runNebula("pane.rename", { pane });
+  }
+
+  menu(a) {
+    openOverlay({ frame: "none", mod: "nebula-menu", kind: "popup", width: 200, props: { tab: "agent", target: { pane: a.pane, terminal: a.address } } });
+  }
+
   key(e, cx) {
     const next = step(e, this.order.map((a) => a.address), this.cursor);
     if (next) this.cursor = next;
+    else if (e.keystroke === "r") this.rename(this.order.find((a) => a.address === this.cursor)?.pane);
     else if (e.keystroke === "enter" || e.keystroke === "space") {
       const pane = this.order.find((a) => a.address === this.cursor)?.pane;
       if (pane) run("pane.focus", { pane });
@@ -322,7 +330,7 @@ export default class Agents extends View {
         .items_center()
         .rounded(6)
         .text_size(11)
-        .text_color(open ? t.dim : (t[top] ?? t.dim))
+        .text_color(open || !top ? t.dim : stateColor(t, top))
         .cursor_pointer()
         .hover((s) => s.bg(t.foreground + "14").text_color(t.foreground))
         .on_click((_e, cx) => {
@@ -354,10 +362,15 @@ export default class Agents extends View {
     const seen = {};
     // Where the agent is now (its pane's live folder), not where its space was started.
     const cwdOf = new Map(allPanes.map(p => [p.pane, p.cwd]));
+    // Windows folders come with backslashes ("C:\Users\me\project") and any case: the last part either way.
+    const slashes = (p) => {
+      const s = String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+      return /^[A-Za-z]:/.test(s) ? s.toLowerCase() : s;
+    };
     const place = a => {
       const c = cwdOf.get(a.pane);
       if (!c) return a.space_name;
-      return c === home() ? "~" : c.split("/").filter(Boolean).pop() || a.space_name;
+      return slashes(c) === slashes(home()) ? "~" : c.split(/[\\/]/).filter(Boolean).pop() || a.space_name;
     };
     for (const a of list) { const k = `${place(a)}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
     for (const a of list) {
@@ -365,13 +378,9 @@ export default class Agents extends View {
     }
 
     const row = (a, i, subs = []) => {
-      const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
-      // The 44px rail: the program's icon in a square, status as a corner square ("!" when it needs you).
+      // The 44px rail: the agent's planet in a square; the planet shows its state.
       if (collapsed) {
-        const corner = a.status === "blocked" ? div().absolute().top(1).right(1).size(11).bg(t.blocked).text_size(8.5).font_bold().text_color(t.background).flex().items_center().justify_center().child("!")
-          : ["working", "done", "idle"].includes(a.status) ? div().absolute().top(2).right(2).size(5).when(a.status === "idle", (d) => d.border(1).border_color(t.idle ?? t.dim)).when(a.status !== "idle", (d) => d.bg(t[a.status] ?? t.dim))
-            .when(a.status === "working", (d) => d.loop("opacity", { from: 0.35, to: 1, period: 1200 })) : null;
         return div()
           .id(`ag-${a.address}`)
           .relative()
@@ -384,12 +393,12 @@ export default class Agents extends View {
           .border(1)
           .text_size(11)
           .font_bold()
-          .tooltip([label(a), more, a.address].filter(Boolean).join(" \u00b7 "))
+          .tooltip([a.pane_name?.trim(), label(a), more, a.address].filter(Boolean).join(" \u00b7 "))
           .when(a.focused, (el) => el.bg(t.foreground + "2e").border_color(t.foreground + "40"))
           .when(!a.focused, (el) => el.border_color(t.border).hover((s) => s.bg(t.foreground + "14").border_color(t.foreground + "40")))
           .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(pic ?? div().text_color(t.muted).child(String(i + 1)))
-          .when(Boolean(corner), (el) => el.child(corner));
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
+          .child(planet(t, a, a.status, 20));
       }
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
@@ -415,9 +424,11 @@ export default class Agents extends View {
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
       const where = place(a) || label(a);
-      const name = full ? where : more ?? where;
+      // A name you gave it (Rename) goes first, its folder beside it.
+      const named = a.pane_name?.trim() || null;
+      const name = named ?? (full ? where : more ?? where);
       // The other half: the task beside the folder (else its space, when that differs), or the folder beside the task.
-      const also = full ? more ?? (a.space_name !== where ? a.space_name : null) : more ? where : null;
+      const also = named ? where : full ? more ?? (a.space_name !== where ? a.space_name : null) : more ? where : null;
       // Two cut-off halves ("flexspring-wizar… · …") read as broken: the second shows only when both fit whole.
       const fitsMore = Boolean(also) && also !== name && (name?.length ?? 0) + also.length + 3 <= room();
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
@@ -442,13 +453,16 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => run("pane.focus", { pane: a.pane }))
-        .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
+        // A double-click renames it, a right-click shows its menu (Rename, Pin).
+        .on_click((e) => e?.click_count === 2 ? this.rename(a.pane) : run("pane.focus", { pane: a.pane }))
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
+        // Its planet; with sub-agents a click on it folds them, as the chevron does.
+        .child(div().id(`agent-fold-${a.address}`).flex_none()
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
-          })).child(pic)))
+          })).child(planet(t, a, a.status, 22)))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(fitsMore, el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${also}`))))
@@ -456,7 +470,7 @@ export default class Agents extends View {
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(Boolean(when) && !squeezed, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned))
+        .when(a.status === "blocked", el => el.child(this.status(t, a, byPriority && !isPinned)))
         .when(this.hovered === a.address || this.arming === a.address, el => el.child(this.closer(t, a.address, a.status)));
     };
 
@@ -489,7 +503,7 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child((g.label ?? "").toLowerCase()))
+        .child(div().truncate().text_color(g.status ? stateColor(t, g.status) : t.dim).child((g.label ?? "").toLowerCase()))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el

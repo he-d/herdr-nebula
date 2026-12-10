@@ -7,6 +7,7 @@
 // open it.
 
 import { surface, UI } from "./ui.js";
+import { copySelection } from "./ui-actions.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { hc, exec, home, readTextFile, theme, props, closeOverlay } from "herdr";
@@ -220,7 +221,8 @@ export default class MachineAdd extends View {
     const text = String(this.state[target]).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const command = `hc machine add ${shellArg(target)}`;
     return v_flex().gap(5)
-      .child(div().text_size(12).text_color(t.blocked).child(TextView.html(`ma-message-${target}`, `<span>${text}</span>`).selectable(true)))
+      .child(div().text_size(12).text_color(t.blocked).child(TextView.html(`ma-message-${target}`, `<span>${text}</span>`).selectable(true)
+        .on_selection_change((s, cx) => s?.position && copySelection(s.text, cx))))
       .when(this.pending.has(target), (el) => el.child(h_flex().child(div()
         .id(`ma-copy-${target}`).px(10).py(4).rounded(6).bg(t.raised).text_color(t.foreground)
         .text_size(12).cursor_pointer().hover(s => s.bg(t.hover))

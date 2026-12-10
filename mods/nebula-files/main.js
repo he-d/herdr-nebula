@@ -4,6 +4,7 @@ import { fileAppearance, folderAppearance, gitStatus, statusColor } from "./appe
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, nextCommand, props } from "herdr";
 import { takeFocus, leave, fade, step } from "./section.js";
+import { copySelection } from "./ui-actions.js";
 import { windowsListing } from "./listing.js";
 import { lookForEditors, openButton, openDefault, openMenu, initMenu, renderMenu } from "./open.js";
 
@@ -313,6 +314,31 @@ export default class Files extends View {
         .child(this.button(t, "files-overwrite", "Overwrite", cx => this.save(cx, true))));
   }
 
+  // The file's text. In the preview, what you select with the mouse is copied when you let go, as in
+  // a terminal; not while editing, where a selection is often what a paste replaces. Only a press
+  // that started in here counts: a release after selecting in a terminal must not copy this
+  // view's old selection over what the terminal just copied.
+  codeView() {
+    const view = Editor.new(this.code).flex_1().min_h(0);
+    if (this.editing) return view;
+    return v_flex().id("files-preview").flex_1().min_h(0)
+      .on_mouse_down_out(() => { this.pressedOutside = true; })
+      .on_window_mouse_up("left", (_e, cx) => {
+        const inside = !this.pressedOutside;
+        this.pressedOutside = false;
+        if (inside) cx.timer.after(16, (cx) => this.copyPreview(cx));
+      })
+      .child(view);
+  }
+
+  copyPreview(cx) {
+    const code = this.code;
+    if (!code || this.editing) return;
+    const r = code.selected_range();
+    const text = code.value().slice(Math.min(r.start, r.end), Math.max(r.start, r.end));
+    if (text.trim()) copySelection(text, cx);
+  }
+
   render(cx) {
     if (props()?.openWith) return renderMenu(this);
     if (key() !== this.context) this.refresh(cx);
@@ -330,7 +356,7 @@ export default class Files extends View {
       .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(tree)
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))
-      .when(Boolean(this.file), el => el.child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…")))
+      .when(Boolean(this.file), el => el.child(this.code ? this.codeView() : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…")))
       .when(Boolean(this.file) && (this.editing || Boolean(this.notice)), el => el.child(this.status(t)));
   }
 }

@@ -16,8 +16,9 @@ function icon(p, size, color) {
 
 function folder(cwd) {
   if (!cwd) return "";
-  const h = home();
-  return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+  const h = home() ?? "";
+  // Windows folders come with backslashes: C:\Users\me\project reads ~\project.
+  return cwd === h ? "~" : h && cwd.startsWith(h) && /^[\\/]/.test(cwd.slice(h.length)) ? "~" + cwd.slice(h.length) : cwd;
 }
 
 export default class Pane extends View {
@@ -59,7 +60,7 @@ export default class Pane extends View {
     const clean = (p.title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
     // A shell's title is often just its terminal address ("t4c"), which says nothing either.
     const own = clean && clean !== p.program?.name && clean !== "Claude Code" && clean !== p.terminal ? clean : "";
-    const name = own || folder(p.cwd).split("/").pop() || p.program?.name || "shell";
+    const name = own || folder(p.cwd).split(/[\\/]/).pop() || p.program?.name || "shell";
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;

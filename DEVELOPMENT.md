@@ -22,7 +22,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Self-update from this repo (`REPO`; on Windows the PowerShell copy and removal; order: mods, then layout and keys; `nebula-bar.updating` for Mod Manager) | `mods/nebula-bar/update.js` |
 | Files tree, preview, editor and save | `mods/nebula-files/main.js` |
 | Spaces list | `mods/nebula-spaces/main.js` |
-| Agents list | `mods/nebula-agents/main.js` |
+| Agents list | `mods/nebula-agents/main.js`; each agent's planet in `planet.js` (layers in `planet/`), its kind and colours in `planet-kind.js` |
 | Command palette, its Nebula group | `mods/nebula-palette/main.js` |
 | Commit graph table, header, Manygit list | `mods/nebula-changes/graph/graph.js` |
 | Git commands, parsing, menus, dialogs | `mods/nebula-changes/graph/git.js` |
@@ -159,7 +159,8 @@ The real test is a restart: start Claude in a Herdr terminal, write something, a
 `nebula-usage` reads the logins Claude Code and Codex already have and asks each provider for its numbers every 5 minutes while the window is visible. Try it without clicking:
 
 ```sh
-herdr-app do nebula-usage.next      # what a click does: the other signed-in provider
+herdr-app do nebula-usage.next      # what a click or › does: the next signed-in provider
+herdr-app do nebula-usage.prev      # what ‹ does: the one before
 herdr-app do nebula-usage.refresh   # every provider, now
 herdr-app shot                      # look at it
 ```

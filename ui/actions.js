@@ -1,4 +1,13 @@
-import { focused, spaces, openOverlay, run, layout, exec, shared, setShared } from "herdr";
+import { focused, spaces, panes, openOverlay, run, layout, exec, shared, setShared, settings } from "herdr";
+
+// Text selected with the mouse in a panel goes to the clipboard when the button is released, as in
+// a terminal (a TextView's selection has a `position` then; select-all has none and isn't copied).
+// Herdr's own `copy_on_select: false` (settings.json) switches it off here too.
+export function copySelection(text, cx) {
+  if (!text || settings()?.copy_on_select === false) return false;
+  cx.write_to_clipboard(text);
+  return true;
+}
 
 export function showDialog(spec) {
   return openOverlay({ mod: "nebula-dialog", kind: "dialog", frame: "none", width: 420, height: spec.mode === "prompt" ? (spec.hint ? 180 : 160) : (spec.detail ? 150 : 130), props: spec });
@@ -34,6 +43,15 @@ export function runNebula(name, args = {}) {
     if (!target) return;
     return showDialog({ mode: "prompt", title: isTab ? "Rename tab" : "Rename space", value: target.name ?? "",
       command: { name, args: { ...args, id } } });
+  }
+  // A pane's name is what Herdr shows for it (the agents list, its frame); the program in it keeps
+  // its own (an agent's session is not renamed). "" goes back to no name.
+  if (name === "pane.rename" && args.name === undefined) {
+    const id = args.pane ?? focused()?.pane;
+    const pane = panes().find(p => p.pane === id);
+    if (!pane) return;
+    return showDialog({ mode: "prompt", title: pane.status ? "Rename agent" : "Rename pane", value: pane.name ?? "",
+      hint: "Only the name Herdr shows. Empty: the usual name.", command: { name, args: { ...args, pane: id } } });
   }
   if (name === "mod.clone" && !args.name) {
     return showDialog({ mode: "prompt", title: "Duplicate mod", hint: "Mod to copy; creates <name>-copy", command: { name, args } });
