@@ -6,11 +6,13 @@
 
 [Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [What is inside](#what-is-inside) · [Development](#development) · [Credits](#credits-and-licenses)
 
-![herdr-nebula in Herdr](preview.png)
+![herdr-nebula in under a minute: agents as planets in the sidebar (working, a question, done, idle), renaming an agent, the section keys moving the keyboard, a file opened in Neovim from Files (which-key, Telescope, an edit and a save in a new tab), staging and a side-by-side diff in Changes, the next wallpaper from the palette, and the black hole that closes the window](demo.webp)
 
 </div>
 
-Your terminals and coding agents sit in rounded tiles over a spiral galaxy. The section you work in is lit; every other section fades, so you always see where the keyboard is. Spaces, agents, files, Git changes and DevOps work items each have their own key, and one palette (`ctrl-shift-p`) reaches everything the layout can do. Files can be edited in place.
+Your terminals and coding agents sit in rounded tiles over a spiral galaxy. The section you work in is lit; the other sections fade (the agents list stays bright), so you always see where the keyboard is. Spaces, agents, files, Git changes, DevOps work items and GitHub each have their own key, and one palette (`ctrl-shift-p`) reaches everything the layout can do. Files can be edited in place.
+
+![herdr-nebula in Herdr: the layout in use, and the black hole closing effect](preview.png)
 
 ## Features
 
