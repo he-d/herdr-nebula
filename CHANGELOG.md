@@ -5,6 +5,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Files: a search next to the FILES label finds any file or folder below the folder shown by a few of its letters in order (`barmain` → `mods/nebula-bar/main.js`), names first. `/` in the tree goes there; `↑`/`↓` choose, `Enter` opens, `Esc` clears. It searches what Git lists in a repository and otherwise the first 20,000 files, without `node_modules`, `.git` and hidden folders.
+- Files: `alt-+` (`alt-=`) and `alt--` while Files has the keyboard make the side panel 80px wider or narrower (280 to 900px), `alt-0` brings back 475px; also in the palette as "Widen files panel", "Narrow files panel" and "Reset files panel width".
+- Usage: Antigravity (`agy usage`), Z.ai's GLM Coding Plan, Kimi Code, Moonshot (balance), Meta's Muse Code (`muse usage`) and Grok (`grok usage`) next to Claude and ChatGPT. Only the providers this computer has appear (the CLI installed and signed in, or the key set), and `‹ ›` only with more than one. `agy` is asked with its auto-update off: its updater, which any run starts every 15 minutes, opens a terminal window on Windows.
+- The terminal's right-click menu starts with Paste, showing its key (`ctrl-v` on Windows).
+- Notifications can go to the system: Settings → Alerts → Notifications → System posts them to Windows' notification center (as Herdr), macOS' Notification Center (`osascript`) or a Linux desktop's (`notify-send`), so they show while Herdr is in the background. In Herdr, the corner of the window, stays the default. Send a test tries the choice and says why the system refused, if it did; a notification the system won't take shows in Herdr's corner.
+- Files: a Markdown file (`.md`, `.markdown`, `.mdown`, `.mkd`) opens rendered. `Preview | Code` in the header, or `v`, switches to the source and back; the choice is kept for every Markdown file and after a restart. Web links open in the browser, links to other files in the folder open them in Files, and front matter shows as a code block. Pictures show only from web addresses: Herdr's renderer doesn't load files from disk.
+- Windows: an agent can use the built-in browser. `node mcp/nebula-browser.mjs install` registers an MCP server with Claude Code (user scope) with 15 tools: list tabs, open, navigate, snapshot (the page as short text with refs), click, fill, type, press, scroll, select, wait, screenshot, evaluate, console, close. A page the agent opens shows in a browser pane beside its terminal; a line over the page says who uses it, with Take over (the agent waits while you sign in) and Stop. The agent's pages keep their own cookies and storage, in memory only, until its session ends. Your tabs are listed to it and touched only when it names one. An element the page has made anew since the snapshot is found again by its role and name, when exactly one fits. On Linux and macOS the tools answer that the browser isn't available there.
+- Browser on Windows: the browser tabs of a space share their sign-ins and no other space has them. They last until the space closes (not only until its last browser tab does) and across a restart of Herdr: Edge now ends 15 s after Herdr is gone, or when no space and no agent uses it.
+- Browser on Windows: Settings → Privacy → Keep sign-ins (off at first) keeps each space signed in after a quit or a reboot, until the space closes. Its cookies are saved encrypted for your Windows account (DPAPI); other site storage is not kept.
+- Browser on Windows: Settings → Privacy → Remember visited pages (off at first) keeps addresses and titles and offers them under the address bar while you type; Clear history empties the list.
+- Browser on Windows: the palette's "Clear browser data of this space" removes the shown space's cookies, cache, site storage and kept sign-ins; its tabs stay and load again.
+- `alt-i` opens the GitHub panel and gives it the keyboard; again, while it has the keyboard, closes it (as `alt-d` does for DevOps). It had no key.
+- Settings → Updates: a herdr-nebula row below Herdr's own, with the version, when the layout last looked for a newer one, and Check now to look right away instead of waiting for the 6-hour check (`nebula-bar.check-update`). A newer version there has Open Mods to apply it.
+
+### Changed
+
+- Browser on Windows: Edge's disk cache is limited to 100 MB.
+- Spaces, tabs, pane headers and the picker show a question in violet and done in green, as the agents' planets do (they were red and blue).
+- The agents list no longer fades to half strength while something else has the keyboard, so its planets read at a glance. The spaces list and the side panel still fade.
+- A tab or pane header with Neovim in it shows Neovim's logo in its colours instead of a grey glyph.
+
+### Fixed
+
+- Browser on Windows: scrolling quickly (a free-spinning wheel, a touchpad) froze the page's picture: the pane's connection to Edge ended. Wheel events now go to Edge one at a time, added up while it is busy. Scrolling shows about 15 pictures a second instead of about 12.
+- Windows: a shell's tab was named after its whole folder path, and a PowerShell tab and its pane header after the program's path (`C:\Program Files\WindowsApps\Microsoft.PowerShell…\pwsh.exe`). Now they show the folder's name, `~` for the home folder.
+- The keys list found nothing for a key typed as `alt+d`: it compared the text as written, and Herdr writes `alt-d`. It now reads `+`, `-` and spaces between the parts, any order of modifiers, other names (`Strg`, `option`, `cmd`/`win`/`super`, `return`, `esc`) and macOS' ⌘⌥⌃⇧, and matches the whole key: `alt+d` no longer lists `ctrl-alt-d` or `alt-down`.
+- Notifications cut a long message to one line; they now show it whole and scroll when it doesn't fit, as Herdr's own toast does now.
+- The tab strip started `python3` every 10 seconds, for reopening a closed tab exactly, also on Windows and macOS where that scan can't work (it reads Linux's `/proc`). On Windows without Python this ran the Microsoft Store's `python3` placeholder each time, and on macOS without the developer tools `python3` can ask to install them. Now only a Linux machine with `python3` is scanned; another machine is asked once, and this computer on Windows or macOS not at all. Reopening there restores a row of panes, as before.
+
 ## [1.3.0] - 2026-12-10
 
 ### Added

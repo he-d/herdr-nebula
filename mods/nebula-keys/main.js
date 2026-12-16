@@ -5,7 +5,7 @@ import { surface, inputFrame, UI } from "./ui.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, theme, shared, props, closeOverlay } from "herdr";
-import { GROUPS, describe, fold } from "./describe.js";
+import { GROUPS, describe, fold, keyParts, matches } from "./describe.js";
 
 // The shown layout's own keys win over global ones, so they come first.
 function title(section, layout) {
@@ -16,15 +16,12 @@ function title(section, layout) {
   return kind === "layout" ? `Layout ${name}` : kind === "mod" ? `Mod ${name}` : section;
 }
 
-// "ctrl-shift-p" -> ["ctrl", "shift", "p"]; "ctrl--" -> ["ctrl", "-"].
-const keyParts = (k) => (k.endsWith("--") ? [...k.slice(0, -2).split("-"), "-"] : k.split("-"));
-
 export default class NebulaKeys extends View {
   init(_props, cx) {
     this.query = "";
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
     this.input = InputState.new({ placeholder: "Filter keys or actions…" });
-    this.input.on("change", (_e, cx) => { this.query = this.input.value().trim().toLowerCase(); cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.query = this.input.value().trim(); cx.notify(); });
     this.input.focus();
     cx.timer.after(100, () => this.input.focus());
   }
@@ -38,7 +35,7 @@ export default class NebulaKeys extends View {
   render() {
     const t = theme(), layout = shared("layout"), q = this.query;
     const all = keys().map((k) => ({ ...k, ...describe(k.action) }))
-      .filter((k) => !q || [k.keys, k.action, k.label, k.group].some((v) => v.toLowerCase().includes(q)));
+      .filter((k) => matches(k, q));
     const own = new Set(all.filter((k) => k.section === `layout:${layout}`).map((k) => k.keys));
     const sections = [...new Set(all.map((k) => k.section))]
       .sort((a, b) => (a === `layout:${layout}` ? -1 : b === `layout:${layout}` ? 1 : 0));

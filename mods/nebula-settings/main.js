@@ -3,15 +3,32 @@
 import { surface } from "./ui.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { hc, run, exec, home, shared, setShared, theme, updates, telemetry, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, window } from "herdr";
+import { hc, run, exec, home, shared, setShared, theme, updates, telemetry, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, window, notify } from "herdr";
 
 import { heading, row, button, toggle } from "./controls.js";
 import { DEFAULT_FONT, look } from "./look.js";
 import { layoutPreview } from "./preview.js";
-import { panelShown, showPanel } from "./section.js";
+import { panelShown, showPanel, browserKeeps, setBrowserKeeps, applyBrowserKeeps, clearBrowserHistory } from "./section.js";
 import { EDITORS, FOUND, HIDDEN, findEditors } from "./editors.js";
+import { NOTIFICATIONS, deliveryOf, postToSystem } from "./system-notify.js";
 
 const I = (name) => `mods/nebula-settings/${name}.svg`;
+
+// herdr-nebula's own update check, run by nebula-bar (update.js): { checking, checked, failed },
+// each a time in ms or null. A check older than its git calls may take is one a reload cut short.
+const NEBULA_CHECKS = "nebula-bar.update-checked";
+const STALE_MS = 180000;
+const nebulaChecks = () => shared(NEBULA_CHECKS) ?? {};
+// Looking: a check runs, or Check now was pressed at `asked` and no check has ended since.
+const nebulaLooking = (asked) => {
+  const c = nebulaChecks();
+  if (c.checking && Date.now() - c.checking < STALE_MS) return true;
+  return Boolean(asked) && Date.now() - asked < STALE_MS && Math.max(c.checked ?? 0, c.failed ?? 0) < asked;
+};
+const clock = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
 
 const SECTIONS = [
   { id: "look", title: "Look", icon: "palette" },
@@ -58,12 +75,18 @@ export default class Settings extends View {
       if (this.section === "machines") await this.loadMachines();
       cx.notify();
     });
-    // After "Check now": follow the look (the answer comes from the app), then
-    // "Up to date" for a moment.
+    // After "Check now": follow the look (the answer comes from the app, or for herdr-nebula
+    // from nebula-bar), then "Up to date" for a moment.
     cx.timer.every(300, (cx) => {
-      if (!this.asked) return;
-      if (updates().checking) this.asked = Date.now();
-      else if (Date.now() - this.asked >= 3000) this.asked = null;
+      if (!this.asked && !this.nebulaAsked) return;
+      if (this.asked) {
+        if (updates().checking) this.asked = Date.now();
+        else if (Date.now() - this.asked >= 3000) this.asked = null;
+      }
+      if (this.nebulaAsked && !nebulaLooking(this.nebulaAsked)) {
+        const c = nebulaChecks();
+        if (Date.now() - Math.max(c.checked ?? 0, c.failed ?? 0, this.nebulaAsked) >= 3000) this.nebulaAsked = null;
+      }
       cx.notify();
     });
     cx.timer.every(3000, (cx) => {
@@ -306,18 +329,64 @@ export default class Settings extends View {
 
   // Alerts ---------------------------------------------------------------
 
+  // Shared state, not settings.json: nebula-toast reads it for each notification.
+  notifications(t) {
+    const platform = window()?.platform;
+    const to = deliveryOf(shared(NOTIFICATIONS));
+    const where = { windows: "Windows' notification center", macos: "macOS' Notification Center", linux: "your desktop's notifications" }[platform] ?? "the system's notifications";
+    const about = to === "system"
+      ? `In ${where}, so you see them while Herdr is in the background too. A click on one doesn't go to the agent.${platform === "linux" ? " Needs notify-send (libnotify)." : platform === "macos" ? " macOS shows them as Script Editor's." : ""} One the system won't take shows in Herdr's corner.`
+      : "In the corner of Herdr's window. A click goes to the agent.";
+    const choice = h_flex().p(2).gap(2).rounded(6).border_1().border_color(t.border).bg(t.background)
+      .children([["app", "In Herdr"], ["system", "System"]].map(([value, label]) => div()
+        .id(`st-notify-${value}`)
+        .role("radio_button").aria_selected(to === value).accessibility_label(label)
+        .px(12).py(4).rounded(6).text_size(13).cursor_pointer()
+        .when(to === value, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
+        .when(to !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+        .on_click((_e, cx) => { setShared(NOTIFICATIONS, value); this.notifyTest = null; cx.notify(); })
+        .child(label)));
+    // In Herdr's corner a test is a notification like any other. The system's answer shows here,
+    // with the reason when it didn't take it.
+    const test = (_e, cx) => {
+      const note = { title: "Test notification", body: "This is how notifications show now.", level: "info" };
+      if (to !== "system") { notify(note); return; }
+      if (this.notifyTest === "sending") return;
+      this.notifyTest = "sending";
+      cx.notify();
+      cx.spawn(async (cx) => {
+        try {
+          await postToSystem(exec, platform, note);
+          this.notifyTest = { ok: true, message: `Sent to ${where}.` };
+        } catch (e) {
+          this.notifyTest = { ok: false, message: String(e?.message ?? e) };
+        }
+        cx.notify();
+      });
+    };
+    const result = this.notifyTest && this.notifyTest !== "sending" ? this.notifyTest : null;
+    return v_flex().w_full()
+      .child(heading(t, "Notifications"))
+      .child(row(t, "Show notifications", about, choice))
+      .child(row(t, "Try it", "Sends a test notification the way you chose.",
+        button(t, "st-notify-test", this.notifyTest === "sending" ? "Sending…" : "Send a test", test)))
+      .when(Boolean(result), (el) => el.child(div().pt(8).text_size(12.5).text_color(result.ok ? t.ansi2 : t.blocked).child(result?.message ?? "")));
+  }
+
   alerts(t) {
     const sounds = this.person.sounds ?? {};
     const on = sounds.enabled !== false;
     const file = (f) => (f ? f.split(/[\\/]/).pop() : "Herdr's sound");
     return v_flex()
       .w_full()
+      .child(this.notifications(t))
+      .child(div().h(18))
       .child(heading(t, "Sounds"))
       .child(
         row(
           t,
           "Play sounds",
-          "When an agent needs you, and when one finishes while you're not looking. A note shows in the corner either way.",
+          "When an agent needs you, and when one finishes while you're not looking. A notification shows either way.",
           toggle(t, "st-sounds", on, (_e, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx)),
         ),
       )
@@ -381,7 +450,39 @@ export default class Settings extends View {
       .child(div().h(18))
       .child(heading(t, "herdr-core"))
       .child(row(t, `herdr-core ${c.version ?? ""}`, core[0], core[1] ?? div()))
-      .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Herdr looks for both every hour and tells you in the corner. herdr-core runs your terminals, so they keep running through its updates."));
+      .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Herdr looks for both every hour and tells you in the corner. herdr-core runs your terminals, so they keep running through its updates."))
+      .child(div().h(18))
+      .child(heading(t, "herdr-nebula"))
+      .child(this.nebulaRow(t, primary))
+      .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("The layout looks for a newer version of its repository's main 10 seconds after Herdr starts and then every 6 hours; Check now looks right away. A newer one puts a dot on Mods, where you apply it."));
+  }
+
+  // herdr-nebula's row: what nebula-bar's last check found, and Check now as for Herdr.
+  nebulaRow(t, primary) {
+    const c = nebulaChecks();
+    const asked = this.nebulaAsked;
+    const looking = nebulaLooking(asked);
+    const ahead = shared("nebula-bar.update-available");
+    const sha = shared("nebula-bar.update")?.sha;
+    const label = (text, color) => div().px(12).py(5).text_size(13).text_color(color).child(text);
+    const check = button(t, "st-check-nebula", "Check now", (_e, cx) => {
+      this.nebulaAsked = Date.now();
+      run("nebula-bar.check-update");
+      cx.notify();
+    });
+    const [text, control] = looking
+      ? ["Checking…", asked ? label("Checking…", t.dim) : check]
+      : ahead
+        ? [`${ahead.sha.slice(0, 7)} is on main. Mods applies it.`, primary("st-nebula-mods", "Open Mods", () => {
+            closeOverlay(props()?.overlay);
+            run("mod.open", { name: "nebula-mod-manager" });
+          })]
+        : (c.failed ?? 0) > (c.checked ?? 0)
+          ? ["The last check didn't reach GitHub. Check your connection and try again.", check]
+          : c.checked
+            ? [`Up to date. Checked at ${clock(c.checked)}.`, asked && c.checked >= asked ? label("✓ Up to date", t.ansi2) : check]
+            : ["Not checked yet.", check];
+    return row(t, sha ? `herdr-nebula ${sha.slice(0, 7)}` : "herdr-nebula", text, control);
   }
 
 
@@ -444,8 +545,20 @@ export default class Settings extends View {
     const on = s ? s.setting : this.person.telemetry !== false;
     const at = (secs) => new Date(secs * 1000).toLocaleString();
     const why = s?.off_because ? `Off for now: ${s.off_because} is set where Herdr started.` : null;
+    // What the Windows browser (nebula-browser) keeps. Off: nothing stays, and what was kept is deleted.
+    const keeps = (id, what, title, about) => row(t, title, about, toggle(t, id, browserKeeps(what), (_e, cx) => {
+      setBrowserKeeps(what, !browserKeeps(what));
+      cx.spawn(async (cx) => { await applyBrowserKeeps(); cx.notify(); });
+      cx.notify();
+    }));
     const body = v_flex()
       .w_full()
+      .when(window()?.platform === "windows", (el) => el
+        .child(heading(t, "Browser"))
+        .child(keeps("st-browser-signins", "signins", "Keep sign-ins", "Each space keeps the sign-ins of its browser tabs after Edge ends or the computer restarts, until the space is closed. Only its cookies, saved encrypted for your Windows account; one space never gets another's. Off: nothing stays, and what was kept is deleted."))
+        .child(keeps("st-browser-history", "history", "Remember visited pages", "Addresses and titles of the pages you visit, for suggestions in the address bar. One list for all spaces, in a plain file. Off: nothing is recorded, and the list is deleted."))
+        .when(browserKeeps("history"), (el) => el.child(row(t, "Visited pages", this.historyCleared ? "The list is empty." : "Forget every page remembered so far.",
+          button(t, "st-browser-history-clear", "Clear history", (_e, cx) => { cx.spawn(async (cx) => { await clearBrowserHistory(); this.historyCleared = true; cx.notify(); }); })))))
       .child(heading(t, "Usage data"))
       .child(
         row(

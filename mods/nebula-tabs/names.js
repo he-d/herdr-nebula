@@ -2,7 +2,8 @@
 // OMP drops only its π indicator and Braille spinner, preserving title emoji.
 // A changed/reset tab name permanently opts that OMP tab out, across reloads.
 
-import { spaces, panes, shared, setShared, run } from "herdr";
+import { spaces, panes, shared, setShared, run, home } from "herdr";
+import { titleText, folderName } from "./titles.js";
 
 // Default launcher names are eligible only before we first manage an OMP tab.
 const DEFAULTS = new Set(["Claude Code"]);
@@ -15,13 +16,7 @@ function nameFor(p) {
   // Claude prefixes a spinner or ✳ while working.
   if (p.app === "claude-code") return (p.title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
   if (!p.program?.shell) return p.program?.name;
-  if (!p.cwd) return null;
-  return p.cwd === homeOf(p.cwd) ? "~" : p.cwd.split("/").filter(Boolean).pop();
-}
-
-// shortcut: assumes /home/<user> or /root homes, read $HOME if remote machines differ.
-function homeOf(cwd) {
-  return cwd.match(/^\/home\/[^/]+|^\/root/)?.[0];
+  return folderName(p.cwd, home()) || null;
 }
 
 // Pane headers follow their own session, independently of tab naming/opt-out.
@@ -30,7 +25,7 @@ export function paneTitle(p) {
     const title = nameFor(p);
     if (title?.trim()) return title;
   }
-  return ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+  return ((p.program?.agent || p.program?.shell) && p.program.name) || titleText(p.title) || p.program?.name || "shell";
 }
 
 export function syncNames() {

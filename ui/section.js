@@ -1,7 +1,8 @@
 // Sections (spaces, agents, files, changes, devops, github) and the keyboard. A shortcut asks a section
 // for the keyboard through shared state; the section takes it on its next render. A
 // section without the keyboard fades, so the one that has it stands out at a glance.
-import { shared, setShared, focused, panes, run } from "herdr";
+import { shared, setShared, focused, panes, run, appHome } from "herdr";
+import * as fs from "fs/promises";
 
 export const DIM = 0.5;
 const REQUEST = "nebula.focus";
@@ -21,6 +22,34 @@ export const effectOn = () => shared(EFFECT) !== false;
 export function setEffect(on) {
   setShared(EFFECT, Boolean(on));
 }
+
+// Settings → Privacy → Browser (Windows, nebula-browser): what the browser keeps. Both off unless
+// switched on: "signins" (each space's sign-ins survive Edge's end, encrypted) and "history" (the
+// pages visited, for the address bar's suggestions). The files are nebula-browser's (the same
+// paths as in its cdp.js, which tests/browser-spaces.test.mjs checks); Edge's script only reads
+// whether the keep-signins file is there.
+const BROWSER = "nebula.browser";
+const BROWSER_DATA = "data/nebula-browser";
+export const BROWSER_KEEP = `${BROWSER_DATA}/keep-signins`;
+export const BROWSER_SIGNINS = `${BROWSER_DATA}/signins`;
+export const BROWSER_HISTORY = `${BROWSER_DATA}/history.json`;
+export const browserKeeps = (what) => (shared(BROWSER) ?? {})[what] === true;
+export function setBrowserKeeps(what, on) {
+  setShared(BROWSER, { ...(shared(BROWSER) ?? {}), [what]: Boolean(on) });
+}
+// The files follow the switches: off deletes what was kept.
+export async function applyBrowserKeeps() {
+  const at = (rel) => `${appHome()}/${rel}`;
+  if (browserKeeps("signins")) {
+    await fs.mkdir(at(BROWSER_DATA), { recursive: true }).catch(() => {});
+    await fs.writeFile(at(BROWSER_KEEP), "1").catch(() => {});
+  } else {
+    await fs.unlink(at(BROWSER_KEEP)).catch(() => {});
+    for (const name of await fs.readdir(at(BROWSER_SIGNINS)).catch(() => [])) await fs.unlink(`${at(BROWSER_SIGNINS)}/${name}`).catch(() => {});
+  }
+  if (!browserKeeps("history")) await fs.unlink(at(BROWSER_HISTORY)).catch(() => {});
+}
+export const clearBrowserHistory = () => fs.unlink(`${appHome()}/${BROWSER_HISTORY}`).catch(() => {});
 
 // Asks `target` ("spaces", "agents", "files", "changes", "devops", "github") to take the keyboard.
 // `toggle`: the target was already the shown side panel, so if it holds the keyboard too,

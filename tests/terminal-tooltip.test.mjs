@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { titleText, folderName } from '../ui/titles.js';
 
 function render(mod, start, end, context, invoke = '') {
   const source = readFileSync(new URL(`../mods/nebula-${mod}/main.js`, import.meta.url), 'utf8');
@@ -45,7 +46,7 @@ test('tab hover shows all terminal panes but not mod panes or panes in other tab
   const context = {
     c: { id: 'tab', name: '1' }, tabA: 190, tabW: 190, TAB_ICONS: 100,
     allPanes: [address('vps/t7'), address(null), address('vps/t8'), address('vps/t9', 'other')],
-    allTerminals: [],
+    allTerminals: [], titleText, folderName, home: () => '/home/me',
   };
   const { tooltip: label } = render('tabs', 'const item = (c, i) => {', '// The close button shows', context, '}; item(c, 0);');
   assert.match(label, /vps\/t7/);

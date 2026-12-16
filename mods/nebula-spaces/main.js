@@ -9,6 +9,7 @@ import { takeFocus, leave, fade, step } from "./section.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { arrange } from "./order.js";
+import { statusColor } from "./state-colors.js";
 import { spaces, machines, panes, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 
 function find(node, id) {
@@ -40,7 +41,7 @@ const FALLBACK = 60000;
 
 // A space speaks up only when something in it needs you.
 export function tone(t, status) {
-  return t[status] ?? t.unknown;
+  return statusColor(t, status);
 }
 
 export default class Spaces extends View {

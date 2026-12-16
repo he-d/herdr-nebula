@@ -4,7 +4,7 @@
 
 import { surface, menuRow } from "./ui.js";
 import { ScrollRail } from "./scroll-rail.js";
-import { takeFocus, leave, fade, step } from "./section.js";
+import { takeFocus, leave, step } from "./section.js";
 import { View, div, svg } from "gpui-kit";
 import { requestClose } from "./close.js";
 import { runNebula } from "./ui-actions.js";
@@ -514,7 +514,9 @@ export default class Agents extends View {
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
-    return fade(v_flex().id("agents-root").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx)))
+    // Unlike the other sections the agents list never fades: what the agents are doing should read
+    // at a glance, whatever has the keyboard. The row under the cursor still shows when it does.
+    return v_flex().id("agents-root").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full()
       .min_h(0)
       .bg(t.chrome).rounded(8)
