@@ -45,10 +45,15 @@
     "alt-a": "nebula-bar.focus-agents",
     "alt-f": "nebula-bar.focus-files",
     "alt-g": "nebula-bar.focus-changes",
-    "alt-d": "nebula-bar.focus-devops"
+    "alt-d": "nebula-bar.focus-devops",
+    "alt-i": "nebula-bar.focus-github"
   },
   "mod:nebula-files": {
     "ctrl-s": "nebula-files.save",
-    "cmd-s": "nebula-files.save"
+    "cmd-s": "nebula-files.save",
+    "alt-+": "nebula-bar.files-wider",
+    "alt-=": "nebula-bar.files-wider",
+    "alt--": "nebula-bar.files-narrower",
+    "alt-0": "nebula-bar.files-width-reset"
   }
 }

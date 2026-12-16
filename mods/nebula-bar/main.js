@@ -1,14 +1,16 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, theme, run, exec, window, props, layout, shared, setShared, focused, home, nextCommand, notify, openOverlay, checking } from "herdr";
+import { spaces, theme, run, exec, window, props, layout, shared, setShared, focused, home, appHome, readTextFile, nextCommand, notify, openOverlay, checking } from "herdr";
+import * as fs from "fs/promises";
 import { matchWallpaper, nextWallpaper, setZoomBorder, ZOOM_BORDER } from "./wallpaper.js";
 import { checkUpdate, applyUpdate } from "./update.js";
-import { BROWSER_FIND, browserTab, panelTab } from "./browser.js";
+import { BROWSER_FIND, browserTab, panelTab, clearFiles } from "./browser.js";
 import { requestFocus, OPTIONAL_PANELS, panelShown, effectOn } from "./section.js";
+import { panelWidth, PANEL_COMMANDS } from "./panel.js";
 
 const NAMES = { devops: "DevOps", github: "GitHub" };
 
-// alt-s / alt-a / alt-f / alt-g / alt-d (keys.json), focus-github (palette): bring a section into
+// alt-s / alt-a / alt-f / alt-g / alt-d / alt-i (keys.json): bring a section into
 // view, then hand it the keyboard. Pressed again while its side panel shows and has the keyboard,
 // it closes the panel. A panel switched off in Settings → Panels stays closed and says so.
 function focusSection(target) {
@@ -29,6 +31,18 @@ function focusSection(target) {
   requestFocus(target, toggle);
 }
 const SECTIONS = { "focus-spaces": "spaces", "focus-agents": "agents", "focus-files": "files", "focus-changes": "changes", "focus-devops": "devops", "focus-github": "github" };
+
+// alt-+ / alt-- / alt-0 in Files (keys.json) and the palette: the side panel wider, narrower, or
+// back to the layout's width (panel.js). From the palette it shows Files first, if it isn't showing.
+function resizeFiles(how) {
+  const root = layout(), panel = find(root, "panel");
+  if (!panel) return;
+  if (panel.hidden || find(root, "panel-body")?.active !== "files") {
+    run("layout.select", { stack: "panel-body", child: "files" });
+    run("layout.show", { id: "panel" });
+  }
+  run("layout.resize", { id: "panel", px: panelWidth(panel.size?.px, how) });
+}
 
 // The black hole (nebula-blackhole) covers the window, plays, and then closes what `props` says:
 // { mode: "app" } the window, { mode: "tab", preview: true } nothing. See that mod's main.js.
@@ -65,7 +79,21 @@ function toggleSidebar() {
 
 // A browser in a new tab of the shown space: terminal-browser, or on Windows nebula-browser.
 function openBrowser(path, windows) {
-  run("tab.new", windows ? panelTab(Date.now().toString(36) + Math.random().toString(36).slice(2, 6)) : browserTab(path));
+  run("tab.new", windows ? panelTab(Date.now().toString(36) + Math.random().toString(36).slice(2, 6), spaces().find((s) => s.active)?.id) : browserTab(path));
+}
+
+// The palette's Clear browser data (Windows): the shown space's cookies, cache and site storage,
+// and its kept sign-ins. Its browser tabs stay and load their pages again.
+async function clearBrowserData() {
+  const space = spaces().find((s) => s.active);
+  if (!space) return;
+  const files = clearFiles(space.id), at = (rel) => `${appHome()}/${rel}`;
+  const open = (await readTextFile(at(files.context)).catch(() => null)) !== null;
+  const kept = await fs.unlink(at(files.signins)).then(() => true, () => false);
+  if (open) await fs.writeFile(at(files.ask), "").catch(() => {});
+  notify(open || kept
+    ? { title: "Browser data cleared", body: `${space.name}: cookies, cache, site storage and kept sign-ins are gone. Its browser tabs load their pages again.` }
+    : { title: "No browser data", body: `${space.name} has none.` });
 }
 
 export default class NebulaBar extends View {
@@ -94,8 +122,12 @@ export default class NebulaBar extends View {
         if (command === "match-wallpaper") await matchWallpaper();
         // Mod Manager's Update on one of the layout's mods.
         if (command === "update") await applyUpdate();
+        // Settings → Updates' Check now. Not awaited: the section keys don't wait for GitHub.
+        if (command === "check-update") checkUpdate().catch(() => {});
         if (SECTIONS[command]) focusSection(SECTIONS[command]);
+        if (PANEL_COMMANDS[command]) resizeFiles(PANEL_COMMANDS[command]);
         if (command === "quit") quit();
+        if (command === "clear-browser-data") await clearBrowserData();
         // Plays the effect and closes nothing: `herdr-app do nebula-bar.blackhole-preview` (the
         // tab's: blackhole-tab-preview). With a number, a still at that percent for 4 s: blackhole-preview-60.
         const preview = /^blackhole(-tab)?-preview(?:-(\d+))?$/.exec(command);

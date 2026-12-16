@@ -1,13 +1,16 @@
 // auto-tabs: herdr's tab bar (cloned) with wider names; names.js names the tabs.
 import { runNebula } from "./ui-actions.js";
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { syncNames } from "./names.js";
 import { requestClose } from "./close.js";
 import { renderPaneHeader } from "./pane.js";
-import { spaces, panes, terminals, props, run, openOverlay, theme, shared, setShared, layout, exec, readTextFile, home, appHome, nextCommand, notify, settings } from "herdr";
+import { spaces, panes, terminals, props, run, openOverlay, theme, shared, setShared, layout, exec, readTextFile, home, appHome, nextCommand, notify, settings, window } from "herdr";
 import { resumeCommand, argvOf } from "./reopen.js";
 import { jump } from "./jump.js";
+import { statusColor } from "./state-colors.js";
+import { titleText, folderName } from "./titles.js";
+import { programIcon } from "./program-icon.js";
 import { OPTIONAL_PANELS, panelShown, requestFocus, leave } from "./section.js";
 
 // The side panel's views that take the keyboard (ui/section.js targets).
@@ -15,6 +18,8 @@ const FOCUSABLE = ["files", "changes", "devops", "github"];
 
 // The last closed tabs (newest last), kept across restarts for ctrl-alt-shift-t.
 const CLOSED = "nebula-tabs.closed";
+// Runs reopen.py's scan ($1) on a Linux machine with python3; exits 3 anywhere else.
+const SCAN = '[ "$(uname -s)" = Linux ] && command -v python3 >/dev/null 2>&1 || exit 3; exec python3 -c "$1" scan';
 // Tab width range in px: full width when there is room, down to about a pinned-tab size.
 const TAB_MAX = 190, TAB_MIN = 84, TAB_ICONS = 120, TAB_ACTIVE = 150;
 
@@ -87,10 +92,17 @@ export default class Tabs extends View {
   refresh(cx) {
     if (!this.source || this.scanning || this.reopening) return;
     this.scanning = true;
+    this.unscannable ??= new Set();
     cx.spawn(async (cx) => {
       try {
         for (const machine of new Set(spaces().map(s => s.machine))) {
-          const r = await exec('python3', ['-c', this.source, 'scan'], { on: machine });
+          // The scan reads /proc, which only Linux has. Elsewhere it can't work, and `python3` may
+          // not be Python (Windows' Store placeholder; macOS asks to install the developer tools):
+          // this computer on Windows or macOS isn't asked, another machine says so once.
+          if (this.unscannable.has(machine)) continue;
+          if (machine == null && window()?.platform !== 'linux') { this.unscannable.add(machine); continue; }
+          const r = await exec('sh', ['-c', SCAN, 'sh', this.source], { on: machine });
+          if (r.code === 3) { this.unscannable.add(machine); continue; }
           if (r.code !== 0) throw new Error(r.stderr);
           const { shell, procs, document } = JSON.parse(r.stdout);
           this.shells[machine] = shell;
@@ -124,6 +136,8 @@ export default class Tabs extends View {
     cx.spawn(async (cx) => {
       try {
         if (!this.source) throw new Error('Reopen helper unavailable');
+        // reopen.py waits on hc's pipe with select(), which Windows can't: the basic layout below.
+        if (last.machine == null && window()?.platform === 'windows') throw new Error('Reopen helper unavailable on Windows');
         const saved = { ...last, panes: last.panes.map((p, i) => ({ ...p, terminal: p.terminal ?? `old-${i}`, argv: argvOf(p.cmd, last.shell) })) };
         const r = await exec('python3', ['-c', this.source, 'restore', JSON.stringify(saved)]);
         if (r.code !== 0) throw new Error(r.stderr);
@@ -191,7 +205,7 @@ export default class Tabs extends View {
       const program = lead?.program;
       const terminal = allTerminals.find(p => p.address === lead?.terminal);
       const report = Object.values(terminal?.records ?? {}).find(r => r.state === c.status && r.title);
-      const liveTitle = terminal?.report?.title || report?.title || lead?.title;
+      const liveTitle = terminal?.report?.title || report?.title || titleText(lead?.title);
       const title = (liveTitle === program?.name ? lead?.branch || liveTitle : liveTitle || "").replace(/^\[[^\]]*\]\s*[^|]*\|\s*/, "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
       const status = { working: "Working", blocked: "Needs input", done: "Done", idle: "Idle" }[c.status];
       // A tab with several agents shows their icons; the person's own tab name wins (names.js records its own names).
@@ -201,7 +215,7 @@ export default class Tabs extends View {
       const personNamed = c.named && shared("tab-titles.set")?.[c.id] !== c.name && !programs.some(p => p.name === c.name);
       // The icons already say which agents run here; the label carries what they work on.
       const isProgram = n => !n || tabPanes.some(p => p.program?.name === n || p.terminal === n) || n === "Claude Code";
-      const folder = lead?.cwd ? (/^\/(home\/[^/]+|root)\/?$/.test(lead.cwd) ? "~" : lead.cwd.split(/[\\/]/).filter(Boolean).pop()) : "";
+      const folder = folderName(lead?.cwd, home());
       const work = [title, folder, lead?.branch].find(n => !isProgram(n)) ?? (isProgram(c.name) ? "" : c.name);
       const name = personNamed && !isProgram(c.name) ? c.name : work;
       const detail = multi
@@ -226,10 +240,10 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ frame: "none", mod: "nebula-menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(icons.length > 0, el => el.child(h_flex().flex_none().gap(6).children(icons.map(p => p.tint ? svg(p.icon).size(14).text_color(t.muted) : image(p.icon).size(14)))))
+        .when(icons.length > 0, el => el.child(h_flex().flex_none().gap(6).children(icons.map(p => programIcon(p, 14, t.muted)))))
         .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/nebula-tabs/icons/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-        .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(6).bg(t[c.status])))
+        .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(6).bg(statusColor(t, c.status))))
         .when(c.active || this.overTab === c.id, el => el.child(div().id(`close-${c.id}`).flex_none().p(2).rounded(6).text_color(t.dim).hover(s => s.bg(hov).text_color(t.foreground)).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); requestClose("tab.close", { id: c.id }); }).child(svg("mods/nebula-tabs/icons/close.svg").size(14))));
     };
     const root = layout();
@@ -253,7 +267,7 @@ export default class Tabs extends View {
       return h_flex().id(`panel-${id}`).h_full().px(12).gap(6).flex_none().items_center().rounded(6).border_l(1).border_color(t.border)
         .text_size(12).bg(on ? sel : idle).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(on ? sel : hov)).on_mouse_down("left", stop)
-        // As the section keys (alt-f, alt-g, alt-d): the panel that opens takes the keyboard, and
+        // As the section keys (alt-f, alt-g, alt-d, alt-i): the panel that opens takes the keyboard, and
         // closing it hands the keyboard back to the terminal.
         .on_click(() => {
           if (on) { run("layout.hide", { id: "panel" }); leave(); return; }

@@ -80,6 +80,7 @@ for (const source of [undefined, 'python source']) test(`reopen falls back to ap
     shared: () => [saved], setShared: () => {},
     spaces: () => [{ id: 'space' }],
     run: (...args) => calls.push(args), notify: () => {},
+    window: () => null,
     exec: async () => { throw new Error('dependency unavailable'); },
   };
   const code = readFileSync('mods/nebula-tabs/main.js', 'utf8').replace(/^import .*;\n/gm, '').replace('export default class Tabs', 'globalThis.Tabs = class Tabs');
@@ -92,4 +93,38 @@ for (const source of [undefined, 'python source']) test(`reopen falls back to ap
   assert.equal(calls[0][1].space, 'space');
   assert.equal(calls[0][1].folder, '/one');
   assert.equal(calls[1][1].folder, '/two');
+});
+
+test('the terminal scan runs only where it can (Linux with python3), and asks each other machine once', async () => {
+  const calls = [];
+  let platform = 'windows', answer = { code: 3, stdout: '', stderr: '' };
+  const context = {
+    View: class {}, argvOf, resumeCommand: () => null, home: () => '/home/me', console: { log() {} },
+    spaces: () => [{ id: 's1', machine: null, tabs: [] }, { id: 'box/s2', machine: 'box', tabs: [] }],
+    panes: () => [], window: () => ({ platform }),
+    exec: async (...args) => { calls.push(args); return answer; },
+  };
+  const code = readFileSync('mods/nebula-tabs/main.js', 'utf8').replace(/^import .*;\n/gm, '').replace('export default class Tabs', 'globalThis.Tabs = class Tabs');
+  vm.runInNewContext(code, context);
+  const scan = async (tabs) => {
+    const tasks = [];
+    tabs.refresh({ spawn: (fn) => tasks.push(fn({ notify() {} })) });
+    await Promise.all(tasks);
+  };
+  const windows = new context.Tabs();
+  windows.source = 'python source';
+  await scan(windows);
+  // This computer (Windows) starts nothing; the other machine runs sh, says 3 (not Linux) and isn't asked again.
+  assert.deepEqual(calls.map((c) => [c[0], c[1][3], c[2].on]), [['sh', 'python source', 'box']]);
+  await scan(windows);
+  assert.equal(calls.length, 1);
+
+  platform = 'linux';
+  answer = { code: 0, stdout: JSON.stringify({ shell: '/bin/bash', procs: {}, document: null }), stderr: '' };
+  const linux = new context.Tabs();
+  Object.assign(linux, { source: 'python source', shells: {}, roots: {}, commands: {} });
+  await scan(linux);
+  await scan(linux);
+  assert.deepEqual(calls.slice(1).map((c) => c[2].on), [null, 'box', null, 'box']);
+  assert.equal(linux.shells[null], '/bin/bash');
 });

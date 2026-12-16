@@ -32,10 +32,14 @@ const NEBULA = [
   ["nebula-bar.focus-github", {}, "Focus GitHub issues and pull requests", "issues prs panel keyboard"],
   ["nebula-files.edit", {}, "Edit file", "files editor write change"],
   ["nebula-files.save", {}, "Save file", "files editor write"],
+  ["nebula-bar.files-wider", {}, "Widen files panel", "files side panel bigger larger size width resize"],
+  ["nebula-bar.files-narrower", {}, "Narrow files panel", "files side panel smaller size width resize"],
+  ["nebula-bar.files-width-reset", {}, "Reset files panel width", "files side panel default standard size width resize"],
   ["layout.toggle", { id: "panel" }, "Toggle side panel", "files changes devops github hide show"],
   ["layout.toggle", { id: "sidebar" }, "Toggle sidebar", "spaces agents hide show"],
   ["layout.toggle", { id: "topbar" }, "Toggle top bar", "hide show bar"],
   ["nebula-bar.next-wallpaper", {}, "Next wallpaper", "background image galaxy"],
+  ["nebula-bar.clear-browser-data", {}, "Clear browser data of this space", "cookies cache sign-ins logins site storage edge"],
   ["mod.open", { name: "nebula-keys" }, "Keybindings", "keys shortcuts help"],
   ["mod.open", { name: "nebula-settings" }, "Settings", "preferences options config look theme colors font sound"],
   ["mod.open", { name: "nebula-mod-manager" }, "Mods", "install update marketplace plugins"],
@@ -110,7 +114,8 @@ function entries() {
   const list = NAMED.filter(([n]) => known.has(n))
     .filter(([n]) => !(mac && n.startsWith("window.")))
     .map(([name, args, group, title, words]) => ({ name, args, group, title, words }));
-  list.unshift(...NEBULA.map(([name, args, title, words]) => ({ name, args, group: "Nebula", title, words })));
+  // The browser whose data it clears is the Windows one.
+  list.unshift(...NEBULA.filter(([n]) => n !== "nebula-bar.clear-browser-data" || win()?.platform === "windows").map(([name, args, title, words]) => ({ name, args, group: "Nebula", title, words })));
   if (!mac) list.push({ name: "window.titlebar", args: {}, group: "Window", title: win()?.titlebar === "none" ? "Show system title bar" : "Hide system title bar", words: "native toolbar titlebar decorations" });
   for (const l of layouts()) {
     const t = { main: "Herdr", terminals: "Terminals", win98: "Herdr 98" }[l] ?? l.charAt(0).toUpperCase() + l.slice(1);

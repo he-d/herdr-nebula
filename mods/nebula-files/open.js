@@ -29,6 +29,15 @@ export function openDefault(target) {
   if (d) exec(d.cmd, d.args).catch(() => null);
 }
 
+// A web page (a link in a Markdown preview) in the default browser; only http(s).
+export function openUrl(url) {
+  if (!/^https?:\/\//i.test(url ?? "")) return;
+  const p = platform();
+  const opening = p === "windows" ? exec("rundll32.exe", ["url.dll,FileProtocolHandler", url])
+    : p === "macos" ? exec("open", [url]) : exec("xdg-open", [url]);
+  opening.catch(() => null);
+}
+
 // The menu: at the pointer from the ▾, centered from the keyboard (shift-o).
 export function openMenu(target, atPointer) {
   if (!target.root) return;

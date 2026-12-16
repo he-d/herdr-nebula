@@ -8,7 +8,7 @@ import { runNebula } from "./ui-actions.js";
 import { View, div, svg } from "gpui-kit";
 import { requestClose } from "./close.js";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec } from "herdr";
+import { props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, run, window } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -39,6 +39,8 @@ function items(p, git) {
       // no pane to split, zoom or close: its pane is the block's id.
       const inTab = panes().some((pane) => pane.pane === tg.pane);
       return [
+        // Paste first: what a right-click in a terminal is most often for.
+        ...(term ? [["Paste", "terminal.paste", { terminal: term.address }]] : []),
         ...(inTab
           ? [
               ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
@@ -94,12 +96,23 @@ function items(p, git) {
 
 function menuIcon(command, args) {
   if (command === "terminal.pin") return `mods/nebula-chrome/${args?.pinned ? "pin" : "pin-off"}.svg`;
+  if (command === "terminal.paste") return "mods/nebula-menu/clipboard-paste.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? "panel-right" : command === "pane.zoom" ? "square" : "terminal";
   return `mods/nebula-menu/${name}.svg`;
 }
 
+// Paste's key on this system: Ctrl+V on Windows (Herdr pastes clipboard text there), Cmd+V on
+// macOS, else the terminal's paste key (Ctrl+Shift+V on Linux, where Ctrl+V goes to the program).
+function pasteKey() {
+  const of = (action) => keys().filter((b) => b.action === action).map((b) => b.keys);
+  const platform = window()?.platform, paste = of("terminal.paste");
+  if (platform === "windows" && of("terminal.paste_image").includes("ctrl-v")) return "ctrl-v";
+  return (platform === "macos" && paste.find((k) => /^(cmd|super)-v$/.test(k))) || paste.find((k) => k === "ctrl-shift-v") || paste[0] || "";
+}
+
 // The key bound to a command, for the hint on the right.
 function shortcut(name, args) {
+  if (name === "terminal.paste") return pasteKey();
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
   const k = keys().find((b) => b.section === "global" && (b.action === name || b.action === `${name}:${value}`));
@@ -128,6 +141,11 @@ export default class Menu extends View {
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ frame: "none", mod: "nebula-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else if (it[1] === "tab.close" || it[1] === "pane.close") requestClose(it[1], it[2]);
+    // Paste goes to the focused terminal: the one right-clicked becomes it first.
+    else if (it[1] === "terminal.paste") {
+      try { run("pane.focus", { terminal: it[2].terminal }); } catch {}
+      run("terminal.paste");
+    }
     else runNebula(it[1], it[2]);
   }
 
@@ -152,7 +170,7 @@ export default class Menu extends View {
       .children(
         list.map((it, i) =>
           v_flex()
-            .when(i > 0 && (it[1].endsWith(".close") || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+            .when(i > 0 && (it[1].endsWith(".close") || it[1] === "app.help" || list[i - 1][1] === "terminal.paste" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
             .child(menuRow(t, h_flex(), i === this.at)
             .id(`mi-${i}`)
             .justify_between()

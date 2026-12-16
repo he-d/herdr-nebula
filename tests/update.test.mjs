@@ -63,6 +63,9 @@ async function scenario(platform, prefix) {
 
     await mod.checkUpdate();
     assert.deepEqual(store[mod.AVAILABLE], { sha: first, mods: ['nebula-a', 'nebula-bar'] });
+    const checks = store[mod.CHECKED];
+    assert.ok(checks.checked > 0, 'Settings learns when main was last reached');
+    assert.deepEqual([checks.checking, checks.failed], [null, null]);
 
     await mod.applyUpdate();
     assert.equal(await readFile(`${app}/mods/nebula-a/main.js`, 'utf8'), 'a1');
@@ -110,6 +113,33 @@ async function scenario(platform, prefix) {
 test('update: main ahead is flagged, applied without losing the person\'s keys, wallpaper or theme', () => scenario('linux', 'herdr-update-'));
 
 test('update on Windows: the same with PowerShell, no sh', { skip: process.platform !== 'win32' }, () => scenario('windows', "herdr update it's \u00fc-"));
+
+test('a check that cannot reach main says so and keeps the last good time', async () => {
+  const root = await mkdtemp(`${tmpdir()}/herdr-check-`);
+  const store = { 'nebula-bar.update-checked': { checking: null, checked: 5, failed: null } };
+  globalThis.updateTest = {
+    home: () => root, appHome: () => `${root}/app`, window: () => ({ platform: process.platform === 'win32' ? 'windows' : 'linux' }),
+    shared: (k) => store[k], setShared: (k, v) => { store[k] = v; }, notify: () => {},
+    readTextFile: async () => null, writeTextFile: async () => {},
+    exec: async (cmd, args) => {
+      try { return { code: 0, ...(await execute(cmd, args)) }; }
+      catch (error) { return { code: error.code || 1, stdout: '' }; }
+    },
+  };
+  try {
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(source
+      .replace(/import .* from "herdr";/, 'const { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, notify, window } = globalThis.updateTest;')
+      .replace(/export const REPO = "[^"]*";/, `export const REPO = ${JSON.stringify(`${root}/missing`)};`)).toString('base64')}`);
+    await mod.checkUpdate();
+    const checks = store[mod.CHECKED];
+    assert.deepEqual([checks.checking, checks.checked], [null, 5]);
+    assert.ok(checks.failed > 0);
+    assert.equal(store[mod.AVAILABLE], undefined, 'a failed check marks nothing');
+  } finally {
+    delete globalThis.updateTest;
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('PowerShell scripts take every path as one literal', async () => {
   const mod = await import(`data:text/javascript;base64,${Buffer.from(source.replace(/import .* from "herdr";/, 'const { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, notify, window } = {};')).toString('base64')}`);

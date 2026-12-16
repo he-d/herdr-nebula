@@ -5,6 +5,7 @@
 // computer or on each connected machine).
 
 import { surface, inputFrame, UI } from "./ui.js";
+import { statusColor } from "./state-colors.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay } from "herdr";
@@ -194,8 +195,8 @@ export default class Picker extends View {
         .on_click(() => this.go(r))
         .child(this.glyph(t, r.ctx.status))
         .child(div().flex_1().truncate().text_color(t.foreground).when(here, (d) => d.font_semibold()).child(r.ctx.name))
-        .when(r.ctx.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
-        .when(r.ctx.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
+        .when(r.ctx.status === "blocked", (el) => el.child(div().text_size(11).text_color(statusColor(t, "blocked")).child("needs you")))
+        .when(r.ctx.status === "done", (el) => el.child(div().text_size(11).text_color(statusColor(t, "done")).child("finished")))
         .child(div().text_size(11).text_color(t.dim).child(who + (r.team ? `  +${r.team}` : "")));
     };
 

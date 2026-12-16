@@ -29,4 +29,6 @@ test('terminal-browser opens in a new tab, no other terminal needed', () => {
 
 test('on Windows the button opens nebula-browser in a new tab, each with its own page', () => {
   assert.deepEqual(panelTab('k1'), { mod: 'nebula-browser', props: { id: 'k1', url: HOME_PAGE }, name: 'Browser' });
+  // In the space it is opened from, which its page's sign-ins belong to.
+  assert.deepEqual(panelTab('k1', 'sp1'), { mod: 'nebula-browser', props: { id: 'k1', url: HOME_PAGE, space: 'sp1' }, name: 'Browser', space: 'sp1' });
 });

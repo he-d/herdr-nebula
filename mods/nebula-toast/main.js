@@ -1,27 +1,59 @@
 // How notifications look. Anything can post one with notify({ title, body,
 // level, icon, action }); replace this mod to restyle them all. Click to
 // run its action (e.g. go to the agent) and dismiss it.
+// Settings → Alerts → Notifications → System: each note goes to the system's notifications
+// instead (system-notify.js) and this copy closes at once; one the system won't take shows here.
 
 import { surface, UI } from "./ui.js";
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme } from "herdr";
+import { props, closeOverlay, run, theme, shared, exec, window, checking } from "herdr";
+import { NOTIFICATIONS, deliveryOf, postToSystem } from "./system-notify.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 
+// The Windows app the last note was posted as: finding it takes PowerShell about two seconds.
+let windowsApp = null;
+
 export default class Toast extends View {
+  init(_props, cx) {
+    // `herdr-app check` runs init for real: post nothing then.
+    if (deliveryOf(shared(NOTIFICATIONS)) !== "system" || checking()) return;
+    this.handing = true;
+    const p = props() ?? {};
+    cx.spawn(async (cx) => {
+      try {
+        const app = await postToSystem(exec, window()?.platform, p, windowsApp);
+        if (app) windowsApp = app;
+        closeOverlay(p.overlay);
+        return;
+      } catch (e) {
+        console.log(`nebula-toast: shown in Herdr, the system's notifications didn't take it: ${e?.message ?? e}`);
+      }
+      this.handing = false;
+      cx.notify();
+    });
+  }
+
   render(cx) {
+    // Nothing to see while the system takes it (well under a second once the app is known).
+    if (this.handing) return div();
     const t = theme();
     const p = props() ?? {};
     const color = t[DOT[p.level] ?? "accent"];
     const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
     const command = login ? `hc machine login ${login[1]}` : null;
+    // fitHeight: Herdr sizes the toast to its text (a long error shows whole and scrolls),
+    // so the text wraps; otherwise the toast has a fixed size and each line is cut short.
+    const text = (value) => p.fitHeight
+      ? div().child(value)
+      : div().truncate().child(typeof value === "string" ? value.split("\n", 1)[0] : value);
     return surface(t, h_flex(), "toast")
       .id("toast")
       .role(p.level === "error" ? "alert" : "status")
-      .size_full()
+      .when(Boolean(p.fitHeight), (el) => el.w_full().min_h(56).flex_none().py(10))
+      .when(!p.fitHeight, (el) => el.size_full().py(8))
       .px(UI.padding)
-      .py(8)
       .gap(UI.gap)
       .items_center()
       .cursor_pointer()
@@ -38,8 +70,8 @@ export default class Toast extends View {
           .min_w(0)
           .gap(3)
           .overflow_hidden()
-          .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(login ? `${login[1]} needs a login: run` : p.title ?? ""))
-          .when(!login && Boolean(p.body), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(p.body ?? "")))
+          .child(text(login ? `${login[1]} needs a login: run` : p.title ?? "").font_semibold().text_size(13).text_color(t.foreground))
+          .when(!login && Boolean(p.body), (el) => el.child(text(p.body).text_size(12).text_color(t.muted)))
           .when(Boolean(login), (el) => el.child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command))
             .child(div().id("toast-login-copy").flex_none().px(6).py(3).rounded(6).border_1().border_color(t.border).bg(t.chrome)

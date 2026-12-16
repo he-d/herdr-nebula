@@ -1,5 +1,6 @@
 // nebula-browser without Herdr: where Edge is, how it starts, what the address bar means, and how
-// a key becomes a DevTools key event. No imports, so the tests can load it in Node.
+// a key becomes a DevTools key event. No imports, so the tests can load it in Node, and so can
+// mcp/nebula-browser.mjs (the MCP server for agents), which starts and drives the same Edge.
 
 export const SEARCH = "https://duckduckgo.com/?q=";
 // The headless Edge every browser pane shares, as a herdr-core terminal (hidden: no labels).
@@ -21,16 +22,37 @@ export function edgePaths(home) {
 // whether that one is installed, without starting a process.
 export const manifestOf = (exe) => exe.replace(/\.exe$/i, ".VisualElementsManifest.xml");
 
-// The profile (cookies, history, cache, site storage) lives only as long as its Edge: Edge starts
-// through a PowerShell script that first sets an old profile aside, then deletes it while Edge
-// runs, and deletes this one when Edge ends by itself. `hc kill` ends the script with Edge, so the
-// pane that closes the last page starts WIPE_NAME, which deletes it then.
+// The profile (cache, what Edge itself keeps) lives only as long as its Edge: Edge starts through
+// a PowerShell script that first sets an old profile aside, then deletes it while Edge runs, and
+// deletes this one when Edge ends. WIPE_NAME deletes it after an `hc kill`, which ends the script
+// together with Edge (nothing in the layout does that any more; it is there for doing it by hand).
 export const WIPE_NAME = "nebula-edge-wipe";
+
+// Edge's disk cache, at most (bytes).
+export const CACHE_BYTES = 100 * 1024 * 1024;
+// How long Edge outlives Herdr (seconds): a restart or an update of Herdr keeps the open pages.
+export const GRACE = 15;
+
+// Spaces -------------------------------------------------------------------------------------
+// The browser tabs of one Herdr space share one browser context (cookies and site storage apart
+// from every other space's, in memory only). Files under ~/.config/herdr-app say which:
+// spaces/<space id>.json is { context }, written by the pane that made the context;
+// signins/<space id>.bin is that context's cookies, encrypted for this Windows user (DPAPI), and
+// only there while the keep-signins file is (Settings > Privacy > Keep sign-ins).
+export const DATA = "data/nebula-browser";
+export const SPACES = `${DATA}/spaces`;
+export const SIGNINS = `${DATA}/signins`;
+export const KEEP = `${DATA}/keep-signins`;
+const idOf = (id) => String(id ?? "").replace(/[^\w-]/g, "");
+export const spaceFile = (space) => `${SPACES}/${idOf(space)}.json`;
+export const signinsFile = (space) => `${SIGNINS}/${idOf(space)}.bin`;
+// A browser context's id as Edge writes it.
+export const contextId = (text) => { try { const c = JSON.parse(text)?.context; return /^[0-9A-F]{16,64}$/.test(c) ? c : null; } catch { return null; } };
 
 // Edge's arguments: headless, its own profile, a free port written to DevToolsActivePort.
 export function edgeArgs(profile) {
   return ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-    "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-features=Translate,msEdgeSidebarV2", "about:blank"];
+    `--disk-cache-size=${CACHE_BYTES}`, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-features=Translate,msEdgeSidebarV2", "about:blank"];
 }
 
 // One Windows command line from arguments (the quoting CommandLineToArgvW reads back).
@@ -76,21 +98,96 @@ function wipeSteps(profile) {
 
 const powershell = (lines) => ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodeCommand(lines.join("\n"))];
 
-// The script Edge runs in: an empty profile, Edge, and the profile gone again when Edge ends. Edge
-// also ends when Herdr (`watch`, a process name) is no longer running: a pane's close() may not
-// come on quit, and nothing would end Edge then.
-export function edgeScript(edge, profile, watch = "herdr-app") {
+// PowerShell that talks to Edge over DevTools and keeps the spaces' files (the first part of the
+// script below). The cookies go from Edge to the encrypted file and
+// back inside PowerShell: never through a command line, a mod or a plain file.
+function edgeSteps(profile, appHome) {
+  const dir = (rel) => psString(`${appHome}/${rel}`.replace(/\//g, "\\"));
   return [...wipeSteps(profile),
-    "Set-Aside",
-    `$edge = Start-Process -FilePath ${psString(edge)} -ArgumentList ${psString(commandLine(edgeArgs(profile)))} -NoNewWindow -PassThru`,
-    "Remove-Old",
-    `if ($edge) { while (-not $edge.WaitForExit(2000)) { if (-not (Get-Process -Name ${psString(watch)})) { Stop-Process -Id $edge.Id -Force } } }`,
-    "Set-Aside; Remove-Old; Remove-Empty"];
+    `$spaces = ${dir(SPACES)}; $signins = ${dir(SIGNINS)}; $keep = ${dir(KEEP)}`,
+    "Add-Type -AssemblyName System.Security",
+    "$none = [Threading.CancellationToken]::None; $cdpId = 0; $saved = @{}",
+    // One connection to the browser (not to a page), or nothing when Edge isn't there. Without a
+    // proxy: looking for one took 5 s of each run (measured).
+    "function Open-Cdp { try { $port = [IO.File]::ReadAllLines((Join-Path $p 'DevToolsActivePort'))[0]; $wc = New-Object Net.WebClient; $wc.Proxy = $null; $v = $wc.DownloadString('http://127.0.0.1:' + $port + '/json/version') | ConvertFrom-Json; $ws = New-Object Net.WebSockets.ClientWebSocket; $ws.Options.Proxy = $null; if ($ws.ConnectAsync([Uri]$v.webSocketDebuggerUrl, $none).Wait(5000)) { return $ws } } catch {}; $null }",
+    "function Close-Cdp($ws) { try { $ws.Abort(); $ws.Dispose() } catch {} }",
+    // One call: the answer as text, or nothing.
+    "function Send-Cdp($ws, $method, $params) { try { $script:cdpId++; $start = '{\"id\":' + $script:cdpId + ','; $out = [Text.Encoding]::UTF8.GetBytes($start + '\"method\":\"' + $method + '\",\"params\":' + $params + '}'); if (-not $ws.SendAsync((New-Object 'ArraySegment[byte]' (,$out)), 'Text', $true, $none).Wait(5000)) { return $null }; $buf = New-Object byte[] 65536; $ms = New-Object IO.MemoryStream; for (;;) { $r = $ws.ReceiveAsync((New-Object 'ArraySegment[byte]' (,$buf)), $none); if (-not $r.Wait(10000)) { return $null }; $ms.Write($buf, 0, $r.Result.Count); if ($r.Result.EndOfMessage) { $t = [Text.Encoding]::UTF8.GetString($ms.ToArray()); $ms.SetLength(0); if ($t.StartsWith($start)) { return $t } } } } catch {}; $null }",
+    "function Get-Context($file) { try { $c = ([IO.File]::ReadAllText($file) | ConvertFrom-Json).context; if ($c -match '^[0-9A-F]{16,64}$') { return $c } } catch {}; $null }",
+    "function Get-SpaceFiles { @(Get-ChildItem -LiteralPath $spaces -Filter '*.json' -File) }",
+    // A space's cookies, encrypted for this Windows user, when they changed since the last time.
+    "function Save-Signins($ws, $id, $ctx) { $t = Send-Cdp $ws 'Storage.getCookies' ('{\"browserContextId\":\"' + $ctx + '\"}'); if ($t -notmatch '^\\{\"id\":\\d+,\"result\":\\{\"cookies\":(\\[.*\\])\\}\\}$') { return }; $plain = [Text.Encoding]::UTF8.GetBytes($Matches[1]); $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($plain)); if ($saved[$id] -eq $hash) { return }; try { [void][IO.Directory]::CreateDirectory($signins); $file = Join-Path $signins ($id + '.bin'); [IO.File]::WriteAllBytes($file + '.new', [Security.Cryptography.ProtectedData]::Protect($plain, $null, 'CurrentUser')); Move-Item -LiteralPath ($file + '.new') -Destination $file -Force; $saved[$id] = $hash } catch {} }",
+    "function Save-All { if (-not (Test-Path -LiteralPath $keep)) { return }; $ws = Open-Cdp; if (-not $ws) { return }; foreach ($f in Get-SpaceFiles) { $ctx = Get-Context $f.FullName; if ($ctx) { Save-Signins $ws $f.BaseName $ctx } }; Close-Cdp $ws }",
+    "function Restore-Signins($ws, $id, $ctx) { try { $file = Join-Path $signins ($id + '.bin'); if (-not (Test-Path -LiteralPath $keep) -or -not (Test-Path -LiteralPath $file)) { return 'none' }; $plain = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($file), $null, 'CurrentUser')); $t = Send-Cdp $ws 'Storage.setCookies' ('{\"cookies\":' + $plain + ',\"browserContextId\":\"' + $ctx + '\"}'); if ($t -and $t -notmatch '\"error\"') { return 'restored' } } catch {}; 'failed' }",
+    // The files first: a tab of the space, whose page goes with the context, starts over at once, and
+    // must find no file naming the old context and have its new one's file left alone.
+    "function Remove-Space($ws, $id, $ctx) { Remove-Item -LiteralPath (Join-Path $spaces ($id + '.json')), (Join-Path $signins ($id + '.bin')) -Force; $saved.Remove($id); if ($ctx -and $ws) { [void](Send-Cdp $ws 'Target.disposeBrowserContext' ('{\"browserContextId\":\"' + $ctx + '\"}')) } }",
+  ];
 }
 
-// `hc run` arguments for the shared Edge (in its script).
-export function edgeRun(edge, profile, watch) {
-  return ["run", "--bg", "--json", "--no-parent", "--rm", "--name", EDGE_NAME, "--", ...powershell(edgeScript(edge, profile, watch))];
+// What Herdr's spaces are: `herdr-app ls`, with the program taken from the running process.
+const lsOf = (watch) => `& (Get-Process -Name ${psString(watch)} | Select-Object -First 1).Path ls`;
+
+// The browser's PowerShell script, a file (SCRIPT) under ~/.config/herdr-app that whoever starts
+// Edge writes first. Called with "edge" it is what Edge runs in: an empty profile, Edge, and the
+// profile gone again when Edge ends. It is also what owns the spaces' contexts, since it runs as
+// long as Edge and no pane does:
+// - every 2 s it looks for <space id>.clear (the palette's Clear browser data) and drops that
+//   space's context with everything in it, and its kept sign-ins;
+// - every 10 s it asks Herdr for its spaces and does the same for a space that was missing twice
+//   in a row; a context Edge no longer has loses its file;
+// - with no context left (no space's, no agent's) and no page in use, twice in a row, Edge ends;
+// - every 30 s, and before Edge ends, it saves the spaces' cookies if sign-ins are kept;
+// - once Herdr (`watch`, a process name) has been gone for GRACE seconds, Edge ends: a restart of
+//   Herdr keeps the pages, a quit doesn't.
+// Called with "restore", "save" or "clear" and a space id it does that one thing and prints
+// restored, none or failed (restore), saved, or cleared. `lister` (PowerShell that prints
+// `herdr-app ls`) is for the tests.
+export const SCRIPT = `${DATA}/edge.ps1`;
+// While Edge runs in this script, RUNNING holds the script's version: an Edge that an earlier
+// version of the layout started knows nothing of spaces, and is started anew once nobody uses it.
+export const RUNNING = `${DATA}/edge.running`;
+export const SCRIPT_VERSION = "2";
+// Pages Edge keeps for itself in its default context, which no pane shows: the about:blank it
+// starts with, and a new-tab page it sometimes loads ahead (measured on a fresh profile).
+export const edgesOwn = (url) => !url || url === "about:blank" || /^(edge|chrome):\/\/(newtab|new-tab-page)\b/i.test(url);
+export function edgeScript(edge, profile, appHome, watch = "herdr-app", lister = lsOf(watch)) {
+  return ["param([string]$do = 'edge', [string]$space = '')",
+    ...edgeSteps(profile, appHome),
+    "$space = $space -replace '[^\\w-]', ''; $missing = @{}",
+    `function Get-SpaceIds { try { $ls = (${lister}) | Out-String | ConvertFrom-Json; $ids = @($ls.spaces | ForEach-Object { $_.id }); if ($ids.Count) { return $ids } } catch {}; $null }`,
+    "function Clear-Asked { foreach ($f in @(Get-ChildItem -LiteralPath $spaces -Filter '*.clear' -File)) { $ws = Open-Cdp; if ($ws) { Remove-Space $ws $f.BaseName (Get-Context (Join-Path $spaces ($f.BaseName + '.json'))); Close-Cdp $ws }; Remove-Item -LiteralPath $f.FullName -Force } }",
+    // True when nobody uses Edge any more.
+    "function Sweep { $ids = Get-SpaceIds; $ws = Open-Cdp; if (-not $ws) { return $false }; $t = Send-Cdp $ws 'Target.getBrowserContexts' '{}'; if (-not $t) { Close-Cdp $ws; return $false }; $live = @((ConvertFrom-Json $t).result.browserContextIds); foreach ($f in Get-SpaceFiles) { $id = $f.BaseName; $ctx = Get-Context $f.FullName; if ($live -notcontains $ctx) { Remove-Item -LiteralPath $f.FullName -Force; continue }; if ($ids -and $ids -notcontains $id) { $missing[$id] = 1 + $missing[$id]; if ($missing[$id] -ge 2) { Remove-Space $ws $id $ctx; $live = @($live | Where-Object { $_ -ne $ctx }) } } else { $missing.Remove($id) } }; $used = $live.Count -gt 0; if (-not $used) { $t = Send-Cdp $ws 'Target.getTargets' '{}'; if (-not $t) { $used = $true } else { foreach ($i in (ConvertFrom-Json $t).result.targetInfos) { if ($i.type -eq 'page' -and $i.url -and $i.url -ne 'about:blank' -and $i.url -notmatch '^(edge|chrome)://(newtab|new-tab-page)') { $used = $true } } } }; Close-Cdp $ws; -not $used }",
+    "function Start-Edge {",
+    // A new Edge has none of the contexts the files name.
+    "  Set-Aside; Remove-Item -Path (Join-Path $spaces '*.json'), (Join-Path $spaces '*.clear') -Force",
+    `  $edge = Start-Process -FilePath ${psString(edge)} -ArgumentList ${psString(commandLine(edgeArgs(profile)))} -NoNewWindow -PassThru`,
+    `  Remove-Old; $tick = 0; $gone = 0; $idle = 0; [IO.File]::WriteAllText(${psString(`${appHome}/${RUNNING}`.replace(/\//g, "\\"))}, '${SCRIPT_VERSION}')`,
+    `  while ($edge -and -not $edge.WaitForExit(2000)) { $tick++; if (-not (Get-Process -Name ${psString(watch)})) { $gone += 2; if ($gone -ge ${GRACE}) { break }; continue }; $gone = 0; Clear-Asked; if ($tick % 5 -eq 0) { if (Sweep) { $idle++ } else { $idle = 0 }; if ($idle -ge 2) { break } }; if ($tick % 15 -eq 0) { Save-All } }`,
+    "  if ($edge -and -not $edge.HasExited) { Save-All; Stop-Process -Id $edge.Id -Force; [void]$edge.WaitForExit(5000) }",
+    `  Remove-Item -Path (Join-Path $spaces '*.json'), (Join-Path $spaces '*.clear'), ${psString(`${appHome}/${RUNNING}`.replace(/\//g, "\\"))} -Force; Set-Aside; Remove-Old; Remove-Empty`,
+    "}",
+    "if ($do -eq 'edge') { Start-Edge; return }",
+    "$ctx = Get-Context (Join-Path $spaces ($space + '.json')); $ws = Open-Cdp",
+    "if ($do -eq 'restore') { if ($ctx -and $ws) { Restore-Signins $ws $space $ctx } else { 'failed' } }",
+    "if ($do -eq 'save' -and $ctx -and $ws -and (Test-Path -LiteralPath $keep)) { Save-Signins $ws $space $ctx; 'saved' }",
+    "if ($do -eq 'clear') { Remove-Space $ws $space $ctx; 'cleared' }",
+    "Close-Cdp $ws"];
+}
+
+// The script's command line (program first). Not -File: a machine's execution policy can forbid
+// script files. Not -EncodedCommand: with it, starting took 0.7 ms for every character of the
+// script here (9 s for 12,000), and 1 s for the same script read from its file.
+export function scriptCommand(appHome, action = "edge", space = "") {
+  const path = `${appHome}/${SCRIPT}`.replace(/\//g, "\\");
+  return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+    `& ([scriptblock]::Create([IO.File]::ReadAllText(${psString(path)}))) ${psString(action)} ${psString(idOf(space))}`];
+}
+
+// `hc run` arguments for the shared Edge (in its script, which is written first).
+export function edgeRun(appHome) {
+  return ["run", "--bg", "--json", "--no-parent", "--rm", "--name", EDGE_NAME, "--", ...scriptCommand(appHome, "edge")];
 }
 
 // `hc run` arguments that delete the profile after `hc kill` ended Edge: its own terminal, so it
@@ -162,3 +259,71 @@ export const BINDINGS = [
 
 // GPUI's mouse buttons -> CDP's.
 export const BUTTONS = { left: "left", right: "right", middle: "middle", back: "back", forward: "forward" };
+
+// Agents ---------------------------------------------------------------------------------------
+// An agent drives pages through mcp/nebula-browser.mjs (an MCP server, its own process). The pane
+// and that server share two small files per page, under ~/.config/herdr-app (the one folder a mod
+// can write): <target>.json, written by the server with each thing the agent does, and
+// <target>.hold, written by the pane while the person has taken the page over.
+export const AGENTS = "data/nebula-browser/agents";
+const safe = (target) => String(target ?? "").replace(/[^\w-]/g, "");
+export const agentFile = (target) => `${AGENTS}/${safe(target)}.json`;
+export const holdFile = (target) => `${AGENTS}/${safe(target)}.hold`;
+
+// What the server wrote: { agent, at, action?, pane? }, or null for anything else.
+export function parseAgent(text) {
+  try {
+    const s = JSON.parse(text);
+    if (!s || typeof s.agent !== "string" || !s.agent.trim() || !Number.isFinite(s.at)) return null;
+    return { agent: s.agent.trim().slice(0, 40), at: s.at, action: typeof s.action === "string" ? s.action.slice(0, 24) : null, pane: typeof s.pane === "string" ? s.pane : null };
+  } catch { return null; }
+}
+
+// How long after its last action an agent counts as at work, and how long a page of the person's
+// own keeps saying an agent was there.
+export const AGENT_BUSY = 4000, AGENT_SEEN = 60000;
+
+// The line over the page: who uses it. `own` is a page the agent opened (it always says whose it
+// is); on the person's page the line goes once the agent hasn't touched it for a minute.
+export function agentNote(state, { held = false, own = false, now = Date.now() } = {}) {
+  if (!state) return null;
+  const idle = now - state.at;
+  if (held) return { text: `You took over. ${state.agent} waits.`, held: true, busy: false };
+  if (idle < AGENT_BUSY) return { text: `${state.agent} is using this page${state.action ? ` (${state.action})` : ""}`, held: false, busy: true };
+  if (own) return { text: `${state.agent}'s page`, held: false, busy: false };
+  return idle < AGENT_SEEN ? { text: `${state.agent} used this page`, held: false, busy: false } : null;
+}
+
+// History --------------------------------------------------------------------------------------
+// Only while Settings > Privacy > Remember visited pages is on: one list for every space, newest
+// first, each address once, in a plain file. It feeds the address bar's suggestions.
+export const HISTORY = `${DATA}/history.json`;
+export const HISTORY_MAX = 500;
+
+export function parseHistory(text) {
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list.filter((v) => v && typeof v.url === "string" && Number.isFinite(v.at)).map((v) => ({ url: v.url, title: typeof v.title === "string" ? v.title : "", at: v.at })) : [];
+  } catch { return []; }
+}
+
+// The list with one more visit. Web pages only, and no search's words: a search is kept as the
+// search engine's address without what was asked.
+export function addVisit(list, { url, title = "", at = Date.now() }) {
+  if (!/^https?:\/\//i.test(url ?? "") || url.startsWith(SEARCH)) return list;
+  const visit = { url, title: String(title ?? "").replace(/\s+/g, " ").trim().slice(0, 200), at };
+  return [visit, ...list.filter((v) => v.url !== url)].slice(0, HISTORY_MAX);
+}
+
+// What to offer for what is typed: every word in the address or the title, newest first.
+export function suggest(list, typed, limit = 6) {
+  const words = String(typed ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const out = [];
+  for (const v of list) {
+    const hay = `${v.url} ${v.title}`.toLowerCase();
+    if (v.url !== typed && words.every((w) => hay.includes(w))) out.push(v);
+    if (out.length === limit) break;
+  }
+  return out;
+}

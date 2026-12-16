@@ -4,15 +4,15 @@
 // the terminal's title, the folder, and the agent's status; buttons split, zoom and close
 // this pane. Props from the app: { pane, terminal }. Click: focus the pane.
 
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home } from "herdr";
 import { requestClose } from "./close.js";
+import { statusColor } from "./state-colors.js";
+import { titleText } from "./titles.js";
+import { programIcon } from "./program-icon.js";
 
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
-}
+const icon = programIcon;
 
 function folder(cwd) {
   if (!cwd) return "";
@@ -57,7 +57,7 @@ export default class Pane extends View {
     const p = this.me();
     if (!p) return div();
     // The icon names the program; the header says what it works on: its title, else the folder.
-    const clean = (p.title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    const clean = titleText(p.title).replace(/^[^\p{L}\p{N}]+/u, "").trim();
     // A shell's title is often just its terminal address ("t4c"), which says nothing either.
     const own = clean && clean !== p.program?.name && clean !== "Claude Code" && clean !== p.terminal ? clean : "";
     const name = own || folder(p.cwd).split(/[\\/]/).pop() || p.program?.name || "shell";
@@ -81,8 +81,8 @@ export default class Pane extends View {
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd) !== name ? folder(p.cwd) : ""))
       .when(st === "working", el => el.child(svg("mods/nebula-pane/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(6).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
-      .when(st === "done", el => el.child(div().size(7).flex_none().rounded(6).bg(t.done)))
+      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(6).bg(statusColor(t, "blocked") + "30").text_size(10.5).font_semibold().text_color(statusColor(t, "blocked")).child("Needs you")))
+      .when(st === "done", el => el.child(div().size(7).flex_none().rounded(6).bg(statusColor(t, "done"))))
       // A zoomed pane shows only its unzoom button, always.
       .when(p.zoomed, el => el.child(this.button(t, `ph-z-${pane}`, "unzoom", "pane.zoom", { pane })))
       .when(this.hovered && !p.zoomed, el => el

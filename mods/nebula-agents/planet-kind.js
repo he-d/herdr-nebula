@@ -1,5 +1,7 @@
-// What an agent's planet shows, without Herdr: which program it is (its colour and mark) and the
-// colour of each state. No imports, so the tests can load it in Node.
+// What an agent's planet shows, without Herdr: which program it is (its colour and mark). The
+// state colours are shared with the spaces, tabs and pane headers (ui/state-colors.js). No Herdr
+// imports, so the tests can load it in Node.
+export { statusColor as stateColor } from "./state-colors.js";
 
 // Kanagawa colours that say nothing about a state: violet (a question) and green (done) are the
 // states', so no program gets those.
@@ -17,13 +19,4 @@ export function planetKind(agent) {
   if (words.some((w) => w.includes("codex"))) return "codex";
   if (words.some((w) => w === "pi" || w === "oh-my-pi" || w.startsWith("pi-"))) return "pi";
   return "other";
-}
-
-// A question in the theme's violet (ANSI 5), done in its bright green (ANSI 10); working and idle
-// as the theme says.
-export function stateColor(t, status) {
-  if (status === "blocked") return t.ansi5 ?? t.blocked;
-  if (status === "done") return t.ansi10 ?? t.done;
-  if (status === "working") return t.working;
-  return t.idle ?? t.dim;
 }

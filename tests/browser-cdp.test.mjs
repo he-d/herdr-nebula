@@ -4,7 +4,7 @@ import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, openSy
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toUrl, keyEvents, parsePort, edgeRun, edgeArgs, wipeRun, commandLine, encodeCommand, edgePaths, manifestOf, modifiers, EDGE_NAME, WIPE_NAME, BINDINGS, KEY_CONTEXT } from '../mods/nebula-browser/cdp.js';
+import { toUrl, keyEvents, parsePort, edgeRun, edgeScript, scriptCommand, SCRIPT, edgeArgs, wipeRun, commandLine, encodeCommand, edgePaths, manifestOf, modifiers, EDGE_NAME, WIPE_NAME, BINDINGS, KEY_CONTEXT } from '../mods/nebula-browser/cdp.js';
 
 test('the address bar: URLs as typed, hosts over https, localhost over http, anything else a search', () => {
   assert.equal(toUrl('https://example.com/a'), 'https://example.com/a');
@@ -36,13 +36,17 @@ test('typed characters, special keys and editing shortcuts become DevTools key e
 test('Edge: where it is looked for, how it starts, where its port is written', () => {
   assert.equal(edgePaths('C:\\Users\\ann')[0], 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe');
   assert.equal(manifestOf('C:\\x\\msedge.exe'), 'C:\\x\\msedge.VisualElementsManifest.xml');
-  const args = edgeRun('C:\\edge\\msedge.exe', 'C:\\Users\\ann lee\\.cache\\nebula-browser\\profile');
+  // Edge runs in a script that is a file under ~/.config/herdr-app; `hc run` starts PowerShell on it.
+  const args = edgeRun("C:/Users/o'neil/.config/herdr-app");
   assert.deepEqual(args.slice(0, 9), ['run', '--bg', '--json', '--no-parent', '--rm', '--name', EDGE_NAME, '--', 'powershell.exe']);
-  assert.equal(args.at(-2), '-EncodedCommand');
-  const script = Buffer.from(args.at(-1), 'base64').toString('utf16le');
+  assert.equal(args.at(-2), '-Command');
+  assert.equal(args.at(-1), "& ([scriptblock]::Create([IO.File]::ReadAllText('C:\\Users\\o''neil\\.config\\herdr-app\\data\\nebula-browser\\edge.ps1'))) 'edge' ''");
+  assert.equal(SCRIPT, 'data/nebula-browser/edge.ps1');
+  const script = edgeScript('C:\\edge\\msedge.exe', 'C:\\Users\\ann lee\\.cache\\nebula-browser\\profile', 'C:/Users/ann lee/.config/herdr-app').join('\n');
   assert.ok(script.includes("-FilePath 'C:\\edge\\msedge.exe'"));
   assert.ok(script.includes('--headless=new --remote-debugging-port=0 "--user-data-dir=C:\\Users\\ann lee\\.cache\\nebula-browser\\profile"'));
   assert.ok(script.includes("Get-Process -Name 'herdr-app'"), 'Edge ends when Herdr is gone');
+  assert.ok(script.includes('--disk-cache-size=104857600'), "Edge's disk cache: 100 MB at most");
   assert.ok(edgeArgs('p').includes('--user-data-dir=p'));
   assert.deepEqual(parsePort('54914\r\n/devtools/browser/abc\r\n'), { port: 54914, path: '/devtools/browser/abc' });
   assert.equal(parsePort(''), null);
@@ -87,10 +91,16 @@ windows("Edge's script empties the profile before Edge and again after it", () =
     const profile = join(base, 'profile');
     mkdirSync(join(profile, 'Default'), { recursive: true });
     writeFileSync(join(profile, 'Default', 'Cookies'), 'left from a crash');
-    // A stand-in that exits at once, where Edge would run.
-    const [program, ...args] = command(edgeRun(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe'), profile));
+    // A stand-in that exits at once, where Edge would run. The script's own folder is elsewhere.
+    const app = mkdtempSync(join(tmpdir(), 'nebula-app-'));
+    mkdirSync(join(app, 'data', 'nebula-browser', 'spaces'), { recursive: true });
+    writeFileSync(join(app, 'data', 'nebula-browser', 'spaces', 'sp1.json'), '{"context":"0123456789ABCDEF0123456789ABCDEF"}');
+    writeFileSync(join(app, SCRIPT), edgeScript(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe'), profile, app).join('\n'));
+    const [program, ...args] = scriptCommand(app, 'edge');
     execFileSync(program, args, { stdio: 'ignore' });
     assert.equal(existsSync(base), false, 'the emptied folder goes too');
+    assert.deepEqual(readdirSync(join(app, 'data', 'nebula-browser', 'spaces')), [], "a context's file doesn't outlive its Edge");
+    rmSync(app, { recursive: true, force: true });
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

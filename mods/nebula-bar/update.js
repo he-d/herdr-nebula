@@ -8,6 +8,9 @@ export const RECORD = "nebula-bar.update"; // { sha, layout }: what was applied 
 export const AVAILABLE = "nebula-bar.update-available"; // { sha, mods } while main is ahead of RECORD
 // How the last update applied goes, for Mod Manager: { state: "running" | "done" | "failed", at, sha?, error? }.
 export const PROGRESS = "nebula-bar.updating";
+// The checks, for Settings → Updates: { checking, checked, failed }, each a time in ms or null:
+// one running since, the last that reached main, the last that didn't.
+export const CHECKED = "nebula-bar.update-checked";
 const progress = (state, more) => setShared(PROGRESS, { state, at: Date.now(), ...more });
 const clone = () => `${home()}/.cache/herdr-nebula`;
 const short = (sha) => sha.slice(0, 7);
@@ -63,7 +66,8 @@ export const windowsRemoveScript = (dir) => [
 ].join("\n");
 
 // Fetches main into the clone and says whether it is ahead: the sidebar's Mods row shows a dot,
-// and Mod Manager marks the layout's mods.
+// and Mod Manager marks the layout's mods. The bar checks on a timer; Settings' Check now asks
+// for one through `nebula-bar.check-update`.
 // Checks and updates take turns: both use the one clone.
 let queue = Promise.resolve();
 const inTurn = (job) => (queue = queue.catch(() => {}).then(job));
@@ -72,12 +76,20 @@ export const checkUpdate = () => inTurn(check);
 
 async function check() {
   if (!REPO) return;
-  const sha = await fetchMain();
-  if (!sha) return;
-  const ahead = sha !== shared(RECORD)?.sha;
-  const mods = ahead ? (await git(["-C", clone(), "ls-tree", "--name-only", "HEAD", "mods/"]))?.split("\n").map((m) => m.slice(5)) : null;
-  const next = ahead && mods ? { sha, mods } : null;
-  if (JSON.stringify(next) !== JSON.stringify(shared(AVAILABLE) ?? null)) setShared(AVAILABLE, next);
+  const last = shared(CHECKED) ?? {};
+  setShared(CHECKED, { checking: Date.now(), checked: last.checked ?? null, failed: last.failed ?? null });
+  let ok = false;
+  try {
+    const sha = await fetchMain();
+    if (!sha) return;
+    ok = true;
+    const ahead = sha !== shared(RECORD)?.sha;
+    const mods = ahead ? (await git(["-C", clone(), "ls-tree", "--name-only", "HEAD", "mods/"]))?.split("\n").map((m) => m.slice(5)) : null;
+    const next = ahead && mods ? { sha, mods } : null;
+    if (JSON.stringify(next) !== JSON.stringify(shared(AVAILABLE) ?? null)) setShared(AVAILABLE, next);
+  } finally {
+    setShared(CHECKED, { checking: null, checked: ok ? Date.now() : last.checked ?? null, failed: ok ? last.failed ?? null : Date.now() });
+  }
 }
 
 async function fetchMain() {
