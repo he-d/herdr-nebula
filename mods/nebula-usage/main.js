@@ -1,9 +1,10 @@
 // How much of your subscription is used: the current session and the week (Claude: all models),
 // as Claude Code's /usage and Codex's /status say, and likewise for Antigravity, Z.ai, Kimi,
 // Moonshot, Meta's Muse Code and Grok. Only providers this computer has are shown: the agent's CLI
-// installed and signed in, or its API key set. It shows the focused agent's provider; a click or
-// the ‹ › beside the reset time switches to another one. Reads the agents' own logins and keys
-// (nothing to set up); they stay in memory and go only to their provider.
+// installed and signed in, or its API key set. It shows the focused agent's provider; the ‹ ›
+// beside the reset time switch to another one (in the rail, which has no room for them, a click).
+// Reads the agents' own logins and keys (nothing to set up); they stay in memory and go only to
+// their provider.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, home, exec, window, layout, agents, panes, focused, checking, readTextFile, setShared, shared, nextCommand } from "herdr";
@@ -53,7 +54,7 @@ export default class Usage extends View {
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(60000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
-    // `herdr-app do nebula-usage.next` (what a click or › does), `nebula-usage.prev` (‹) and
+    // `herdr-app do nebula-usage.next` (what › does), `nebula-usage.prev` (‹) and
     // `nebula-usage.refresh` (every provider, now).
     cx.spawn(async (cx) => {
       for (;;) {
@@ -291,6 +292,12 @@ export default class Usage extends View {
     cx.notify();
   }
 
+  // A click on the block: the shown subscription's numbers now (with none shown, look for any).
+  reread(cx) {
+    this.refresh(cx, this.shown());
+    cx.notify();
+  }
+
   // Kanagawa's spring green, carp yellow and autumn red (any theme's ansi 10, 11 and 1).
   color(t, percent) {
     return barColor(percent, { green: t.ansi10, yellow: t.ansi11, red: t.ansi1 });
@@ -311,6 +318,7 @@ export default class Usage extends View {
     const windows = d?.windows ?? [];
     const signedIn = PROVIDER_IDS.filter((x) => this.data[x]);
     const reading = !d && id && this.data[id] === undefined;
+    const rail = narrow();
     const tip = [
       p ? `${p.name}${d?.plan ? ` ${d.plan}` : ""} (${p.from})` : "Subscription usage",
       ...windows.map((w) => `${w.about}: ${w.percent} % used${w.resets ? `, resets ${resetText(w.resets)}` : ""}`),
@@ -318,16 +326,19 @@ export default class Usage extends View {
       d?.stale ? `As of ${typeof d.stale === "number" ? `${ago(d.stale)} ago` : "Codex's last session"}: no answer from ChatGPT` : null,
       d?.error ?? null,
       !id ? "Nothing found to show: sign in to Claude Code, Codex, Antigravity (agy), Muse Code or Grok, or set a Z.ai, Kimi Code or Moonshot API key." : null,
-      signedIn.length > 1 ? `Click or ‹ ›: show another (${signedIn.map((x) => PROVIDERS[x].name).join(", ")})` : "Click: refresh",
+      signedIn.length > 1 ? `${rail ? "Click" : "‹ ›"}: show another (${signedIn.map((x) => PROVIDERS[x].name).join(", ")})` : null,
+      signedIn.length > 1 && rail ? null : "Click: refresh",
     ].filter(Boolean).join("\n");
     this.publish(id && p ? [`${p.name.toUpperCase()} ${(d?.plan ?? "").toUpperCase()}`.trim(), ...windows.slice(0, 2).map((w) => `${w.label}  ${w.percent}%`),
       ...(d?.balance && !windows.length ? [`Balance  ${d.balance}`] : [])] : [], cx);
     const base = v_flex().id("nebula-usage").size_full().justify_center().bg(t.chrome).rounded(8).cursor_pointer().tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => this.next(cx));
+      // Only ‹ › switch to another subscription: a click elsewhere on the block reads this one again.
+      // The rail has no room for them, so there a click still goes to the next one.
+      .on_click((_e, cx) => (rail ? this.next(cx) : this.reread(cx)));
 
     // The rail: each window's percent, stacked.
-    if (narrow()) {
+    if (rail) {
       return base.items_center().gap(4).text_size(10)
         .when(!windows.length, (e) => e.child(div().text_color(t.dim).child(reading ? "…" : "–")))
         .children(windows.map((w) => div().text_color(this.color(t, w.percent)).child(`${w.percent}%`)));

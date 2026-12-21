@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { base64, utf8, systemCommand, postToSystem, deliveryOf } from '../ui/system-notify.js';
+import { base64, utf8, systemCommand, postToSystem, deliveryOf, COPIED } from '../ui/system-notify.js';
 
 const tricky = "It's \"done\" <b>&amp; $(rm -rf ~) `n ümlaut 🚀";
 
@@ -59,4 +59,10 @@ test('posting reports what the system answered', async () => {
 test('anything but "system" means Herdr\'s own corner', () => {
   assert.equal(deliveryOf('system'), 'system');
   for (const v of [undefined, null, 'app', 'System', 1]) assert.equal(deliveryOf(v), 'app');
+});
+
+test('"Copied to clipboard" stays in Herdr\'s corner, other notes go to the system', () => {
+  assert.equal(deliveryOf('system', { title: COPIED, level: 'success' }), 'app');
+  assert.equal(deliveryOf('system', { title: 'Claude finished' }), 'system');
+  assert.equal(deliveryOf('app', { title: COPIED }), 'app');
 });

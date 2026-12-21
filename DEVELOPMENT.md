@@ -77,7 +77,8 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Browser on Windows, for agents: the MCP server (tools, snapshot text, refs, keys, the session's browser context, panes, Edge's lifetime, install) | `mcp/nebula-browser.mjs` |
 | Notifications (layout root `toast`) | `mods/nebula-toast/main.js` |
 | Program icons in tabs and pane headers: the coloured logos that replace Herdr's one-colour glyphs (Neovim, `mods/nebula-chrome/neovim.svg`) | `ui/program-icon.js`, then `npm run sync-ui` |
-| Notifications in the system's center: the setting's key and the command per platform (shared, no herdr imports, tested) | `ui/system-notify.js`, then `npm run sync-ui` |
+| Notifications in the system's center: the setting's key and the command per platform, the notes that stay in Herdr (`COPIED`) (shared, no herdr imports, tested) | `ui/system-notify.js`, then `npm run sync-ui` |
+| Terminal selection: "Copied to clipboard" and the highlight cleared after a mouse selection; which release finished a selection, how long before it clears (no imports, tested) | `mods/nebula-bar/copied.js` (`SelectionWatch`, `AFTER_DRAG`, `AFTER_CLICK`); the window's mouse, the clear and the note in `mods/nebula-bar/main.js` (`released`) |
 | Settings → Alerts → Notifications (In Herdr or System, Send a test) | `mods/nebula-settings/main.js` (`notifications`) |
 | Terminal right-click menu (layout root `terminal_menu`), space and tab menus | `mods/nebula-menu/main.js` |
 | Go-to picker (search button, palette) | `mods/nebula-picker/main.js` |
@@ -85,7 +86,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 
 ## Shared UI
 
-Edit `ui/components.js` for surfaces, headings, controls, inputs and menu rows, `ui/actions.js` for dialog routing, `ui/scroll-rail.js` for the collapsed sidebar, `ui/section.js` for section focus and the optional panels, `ui/worklist.js` and `ui/text.js` for the DevOps and GitHub panels, `ui/editors.js` for Files' Open ▾ (Files and Settings), `ui/titles.js` for tab and pane names, `ui/system-notify.js` for system notifications (the toast and Settings), `ui/program-icon.js` for program icons (tabs and pane headers). Then run `npm run sync-ui` once to update every consumer.
+Edit `ui/components.js` for surfaces, headings, controls, inputs and menu rows, `ui/actions.js` for dialog routing, `ui/scroll-rail.js` for the collapsed sidebar, `ui/section.js` for section focus and the optional panels, `ui/worklist.js` and `ui/text.js` for the DevOps and GitHub panels, `ui/editors.js` for Files' Open ▾ (Files and Settings), `ui/titles.js` for tab and pane names, `ui/system-notify.js` for system notifications (the toast, Settings and the bar's "Copied"), `ui/program-icon.js` for program icons (tabs and pane headers). Then run `npm run sync-ui` once to update every consumer.
 
 Herdr rejects imports outside a mod folder. `scripts/sync-ui.mjs` copies the shared sources into each mod that imports them (`ui.js`, `ui-actions.js`, `scroll-rail.js`, `section.js`, `worklist.js`, `text.js`). Do not edit those generated copies; `npm test` checks that they match.
 
@@ -219,7 +220,7 @@ The real test is a restart: start Claude in a Herdr terminal, write something, a
 `nebula-usage` reads the logins Claude Code and Codex already have, runs the usage commands of `agy`, `muse` and `grok` where they are installed (`where`/`command -v` first; on Windows through `cmd /d /c`, so `.cmd` shims work; `agy` with `AGY_CLI_DISABLE_AUTO_UPDATE=true`, since its updater opens a terminal window on Windows), and calls Z.ai, Kimi Code and Moonshot with their keys, every 5 minutes while the window is visible. A provider this computer doesn't have is looked for again every 30 minutes. Try it without clicking:
 
 ```sh
-herdr-app do nebula-usage.next      # what a click or › does: the next signed-in provider
+herdr-app do nebula-usage.next      # what › (in the rail a click) does: the next signed-in provider
 herdr-app do nebula-usage.prev      # what ‹ does: the one before
 herdr-app do nebula-usage.refresh   # every provider, now
 herdr-app shot                      # look at it

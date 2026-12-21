@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Text selected with the mouse in a terminal: when you let go, "Copied to clipboard" shows for a moment and the highlight goes, as in the herdr TUI. Herdr copied it but left it highlighted and said nothing. A double click (a word) or a triple click (a line) counts too; a selection made from the keyboard stays. The note stays in Herdr's corner even with Settings → Alerts → Notifications → System, and with Herdr's `"copy_on_select": false` nothing changes: the selection stays and isn't copied.
+- Usage: only `‹` and `›` switch to another subscription. A click anywhere on the block did too; now it reads the shown one again. In the collapsed sidebar, which has no room for the arrows, a click still goes to the next one.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

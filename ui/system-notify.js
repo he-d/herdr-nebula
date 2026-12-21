@@ -4,7 +4,10 @@
 // in the corner after all. Nothing here imports herdr, so it is tested as is.
 
 export const NOTIFICATIONS = "nebula.notifications";
-export const deliveryOf = (value) => (value === "system" ? "system" : "app");
+// The note after a terminal selection is copied (nebula-bar). It only means something while you
+// look at Herdr, so it stays in the corner: the system's center would collect one per selection.
+export const COPIED = "Copied to clipboard";
+export const deliveryOf = (value, note) => (value === "system" && note?.title !== COPIED ? "system" : "app");
 
 // Windows has no notifications command: PowerShell 5.1 (in every Windows 10 and 11) posts one
 // through WinRT, as Herdr (the Start menu's app, so it shows Herdr's name and icon), else as
