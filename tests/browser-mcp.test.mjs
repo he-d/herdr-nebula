@@ -374,6 +374,38 @@ test('a page the person took over can be read, not acted on', async () => {
   f.done();
 });
 
+test('evaluate awaits a promise the script returns, reports its rejection, and reads other objects by value', async () => {
+  const f = fakeSession();
+  await f.s.call('open', { url: 'docs.example' });
+  const wire = f.s.wire.send.bind(f.s.wire);
+  // What Edge answers with replMode (measured): the script's value as an object, not awaited.
+  const answers = {
+    '(async () => 5)()': { result: { type: 'object', subtype: 'promise', objectId: 'P1' } },
+    '(async () => { throw new Error("boom"); })()': { result: { type: 'object', subtype: 'promise', objectId: 'P2' } },
+    '({ a: 1 })': { result: { type: 'object', objectId: 'O1' } },
+    '"hi"': { result: { type: 'string', value: 'hi' } },
+    'nope(': { exceptionDetails: { text: 'Uncaught', exception: { description: 'SyntaxError: Unexpected end of input' } } },
+  };
+  f.s.wire.send = async (method, params, sessionId, timeout) => {
+    if (method === 'Runtime.evaluate' && params.expression in answers) { f.sent.push([method, params, sessionId]); return answers[params.expression]; }
+    if (method === 'Runtime.awaitPromise') { f.sent.push([method, params, sessionId]); return params.promiseObjectId === 'P1' ? { result: { type: 'number', value: 5 } } : { exceptionDetails: { text: 'Uncaught (in promise)', exception: { description: 'Error: boom' } } }; }
+    if (method === 'Runtime.callFunctionOn') { f.sent.push([method, params, sessionId]); return { result: { type: 'object', value: { a: 1 } } }; }
+    return wire(method, params, sessionId, timeout);
+  };
+  assert.equal(await f.s.call('evaluate', { js: '(async () => 5)()' }), '5');
+  const asked = f.sent.find((m) => m[0] === 'Runtime.evaluate' && m[1].expression === '(async () => 5)()')[1];
+  assert.equal(asked.replMode, true, 'top-level await and let declared again keep working');
+  assert.equal(asked.returnByValue, undefined, 'the value comes back as an object first');
+  assert.deepEqual(f.sent.find((m) => m[0] === 'Runtime.awaitPromise')[1], { promiseObjectId: 'P1', returnByValue: true });
+  await assert.rejects(f.s.call('evaluate', { js: '(async () => { throw new Error("boom"); })()' }), /Error: boom/);
+  assert.equal(await f.s.call('evaluate', { js: '({ a: 1 })' }), JSON.stringify({ a: 1 }, null, 1));
+  assert.equal(f.sent.find((m) => m[0] === 'Runtime.callFunctionOn')[1].objectId, 'O1');
+  assert.equal(await f.s.call('evaluate', { js: '"hi"' }), 'hi');
+  await assert.rejects(f.s.call('evaluate', { js: 'nope(' }), /SyntaxError/);
+  assert.ok(f.sent.some((m) => m[0] === 'Runtime.releaseObjectGroup' && m[1].objectGroup === 'nebula-evaluate'), 'the objects are let go');
+  f.done();
+});
+
 // Refs of elements the page made anew ----------------------------------------------------------
 
 test('an element is found again by the role and name its ref had, in frames too', () => {

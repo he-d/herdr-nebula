@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Text selected with the mouse in a terminal: when you let go, "Copied to clipboard" shows for a moment and the highlight goes, as in the herdr TUI. Herdr copied it but left it highlighted and said nothing. A double click (a word) or a triple click (a line) counts too; a selection made from the keyboard stays. The note stays in Herdr's corner even with Settings → Alerts → Notifications → System, and with Herdr's `"copy_on_select": false` nothing changes: the selection stays and isn't copied.
 - Usage: only `‹` and `›` switch to another subscription. A click anywhere on the block did too; now it reads the shown one again. In the collapsed sidebar, which has no room for the arrows, a click still goes to the next one.
 
+### Fixed
+
+- Browser on Windows: `Ctrl+V` pastes the text on the Windows clipboard, and `Ctrl+C`/`Ctrl+X` put what you selected on the page there (headless Edge kept a clipboard of its own). A password field's text isn't copied.
+- Browser on Windows: characters typed with AltGr (`@`, `{`, `[`, `\`, `€` on a German keyboard) reach the page; they were taken for Ctrl+Alt shortcuts and dropped.
+- Browser on Windows: signing in through Microsoft's sign-in page (`login.microsoftonline.com`, e.g. for Business Central) no longer ends Edge, and with it every browser tab and agent page, right after the sign-in page (after the second factor). Edge's offer to switch profiles crashed in the pages' contexts; it is off now (`msGuidedSwitchAllowed`, `msWebAuthNavigationListener`).
+- Browser for agents: `evaluate` waits for a promise the script returns (an async function called at once), as its description says, and reports when it fails; it answered `{}` before. Run `node mcp/nebula-browser.mjs install` again to get it: layout updates don't touch the server.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added
