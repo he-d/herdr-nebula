@@ -705,6 +705,21 @@ export class Session {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result?.value;
   }
+  // The agent's script. replMode lets it `await` at the top and declare `let x` again in the next
+  // call, but it also hands back a promise the script returns (an async function called at once)
+  // unawaited, which came out as {} and swallowed a rejection (measured with Edge). So the value
+  // comes back as an object first: a promise is awaited, anything else is then read by value.
+  async script(page, js) {
+    const group = "nebula-evaluate";
+    try {
+      const r = await this.send(page, "Runtime.evaluate", { expression: js, objectGroup: group, awaitPromise: true, userGesture: true, replMode: true }, page.sessionId, 60000);
+      if (r.exceptionDetails || !r.result?.objectId) return r;
+      if (r.result.subtype === "promise") return await this.send(page, "Runtime.awaitPromise", { promiseObjectId: r.result.objectId, returnByValue: true }, page.sessionId, 60000);
+      return await this.send(page, "Runtime.callFunctionOn", { objectId: r.result.objectId, functionDeclaration: "function () { return this; }", returnByValue: true }, page.sessionId, 60000);
+    } finally {
+      this.send(page, "Runtime.releaseObjectGroup", { objectGroup: group }).catch(() => {});
+    }
+  }
   async where(page) {
     const [title, url] = await this.value(page, "[document.title, location.href]").catch(() => ["", page.url]);
     return `${cut(clean(title) || "(no title)", 80)} — ${cut(url ?? "", 200)}`;
@@ -1089,7 +1104,7 @@ export class Session {
       }
       case "evaluate": {
         const page = await this.page(a, "evaluate");
-        const r = await this.send(page, "Runtime.evaluate", { expression: String(a.js ?? ""), returnByValue: true, awaitPromise: true, userGesture: true, replMode: true }, page.sessionId, 60000);
+        const r = await this.script(page, String(a.js ?? ""));
         if (r.exceptionDetails) throw new Error(cut(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "The script threw.", 2000));
         const v = r.result?.value;
         const out = v === undefined ? (r.result?.description ?? "undefined") : typeof v === "string" ? v : JSON.stringify(v, null, 1);

@@ -4,7 +4,8 @@ import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, openSy
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toUrl, keyEvents, parsePort, edgeRun, edgeScript, scriptCommand, SCRIPT, edgeArgs, wipeRun, commandLine, encodeCommand, edgePaths, manifestOf, modifiers, EDGE_NAME, WIPE_NAME, BINDINGS, KEY_CONTEXT } from '../mods/nebula-browser/cdp.js';
+import vm from 'node:vm';
+import { toUrl, keyEvents, altGr, clipboardKey, pasteText, SELECTED_TEXT, parsePort, edgeRun, edgeScript, scriptCommand, SCRIPT, edgeArgs, wipeRun, commandLine, encodeCommand, edgePaths, manifestOf, modifiers, EDGE_NAME, WIPE_NAME, BINDINGS, KEY_CONTEXT } from '../mods/nebula-browser/cdp.js';
 
 test('the address bar: URLs as typed, hosts over https, localhost over http, anything else a search', () => {
   assert.equal(toUrl('https://example.com/a'), 'https://example.com/a');
@@ -33,6 +34,59 @@ test('typed characters, special keys and editing shortcuts become DevTools key e
   assert.equal(modifiers({ alt: true, control: true, shift: true }), 11);
 });
 
+test('AltGr (Ctrl+Alt on Windows) types its character; Ctrl+Alt with the key itself stays a shortcut', () => {
+  const m = (o = {}) => ({ shift: false, control: false, alt: false, platform: false, function: false, ...o });
+  const at = keyEvents({ key: 'q', keystroke: 'ctrl-alt-q', key_char: '@', modifiers: m({ control: true, alt: true }) });
+  assert.deepEqual(at[0], { type: 'keyDown', key: '@', text: '@', unmodifiedText: '@', windowsVirtualKeyCode: 0, modifiers: 0 });
+  assert.equal(at[1].type, 'keyUp');
+  assert.equal(keyEvents({ key: '7', keystroke: 'ctrl-alt-7', key_char: '{', modifiers: m({ control: true, alt: true }) })[0].text, '{');
+  assert.equal(keyEvents({ key: 'e', keystroke: 'ctrl-alt-e', key_char: '€', modifiers: m({ control: true, alt: true }) })[0].text, '€');
+  // AltGr letters on other keyboards are not editing shortcuts (Polish AltGr+A is ą, AltGr+C is ć).
+  assert.equal(keyEvents({ key: 'a', keystroke: 'ctrl-alt-a', key_char: 'ą', modifiers: m({ control: true, alt: true }) })[0].text, 'ą');
+  assert.equal(keyEvents({ key: 'c', keystroke: 'ctrl-alt-c', key_char: 'ć', modifiers: m({ control: true, alt: true }) })[0].commands, undefined);
+  // Shift stays with the character (Shift+AltGr), Ctrl and Alt don't.
+  assert.equal(keyEvents({ key: 'a', keystroke: 'ctrl-alt-shift-a', key_char: 'Ą', modifiers: m({ control: true, alt: true, shift: true }) })[0].modifiers, 8);
+  assert.equal(altGr({ key: 'q', key_char: 'q', modifiers: m({ control: true, alt: true }) }), false);
+  assert.equal(altGr({ key: 'q', modifiers: m({ control: true, alt: true }) }), false);
+  assert.equal(altGr({ key: 'q', key_char: '@', modifiers: m({ alt: true }) }), false);
+  assert.equal(keyEvents({ key: 'q', keystroke: 'ctrl-alt-q', modifiers: m({ control: true, alt: true }) }), null);
+  assert.equal(keyEvents({ key: 'q', keystroke: 'ctrl-alt-q', key_char: '\u0011', modifiers: m({ control: true, alt: true }) }), null);
+});
+
+test('the person\'s Ctrl+C, Ctrl+X and Ctrl+V go through the system clipboard', () => {
+  const m = (o = {}) => ({ shift: false, control: false, alt: false, platform: false, function: false, ...o });
+  assert.equal(clipboardKey({ key: 'v', modifiers: m({ control: true }) }), 'paste');
+  assert.equal(clipboardKey({ key: 'v', modifiers: m({ control: true, shift: true }) }), 'paste');
+  assert.equal(clipboardKey({ key: 'c', modifiers: m({ control: true }) }), 'copy');
+  assert.equal(clipboardKey({ key: 'x', modifiers: m({ platform: true }) }), 'cut');
+  assert.equal(clipboardKey({ key: 'c', modifiers: m({ control: true, shift: true }) }), null);
+  assert.equal(clipboardKey({ key: 'v', modifiers: m({ control: true, alt: true }) }), null);
+  assert.equal(clipboardKey({ key: 'v', modifiers: m() }), null);
+  assert.equal(clipboardKey({ key: 'a', modifiers: m({ control: true }) }), null);
+  assert.equal(pasteText('a\r\nb\rc\n'), 'a\nb\nc\n');
+  assert.equal(pasteText(''), null);
+  assert.equal(pasteText(undefined), null);
+});
+
+test('the selection Copy takes: a text field\'s selected part, never a password, else the page\'s', () => {
+  const run = (document) => vm.runInNewContext(SELECTED_TEXT, { document, String });
+  const page = (active, selection = '') => ({ activeElement: active, getSelection: () => selection });
+  assert.equal(run(page({ value: 'ann@example.com', selectionStart: 4, selectionEnd: 11, type: 'text' })), 'example');
+  assert.equal(run(page({ value: 'backwards', selectionStart: 4, selectionEnd: 0, type: 'search' })), 'back');
+  assert.equal(run(page({ value: 'secret', selectionStart: 0, selectionEnd: 6, type: 'password' })), '');
+  // An email field has no selection API (selectionStart is null): the page's selection, which in
+  // Edge holds the field's selected text.
+  assert.equal(run(page({ value: 'ann@example.com', selectionStart: null, type: 'email' }, 'example')), 'example');
+  assert.equal(run(page({ tagName: 'BODY' }, 'some words')), 'some words');
+  const frame = page({ value: 'inside', selectionStart: 0, selectionEnd: 2, type: 'text' });
+  assert.equal(run(page({ contentDocument: frame })), 'in');
+  const host = { shadowRoot: { activeElement: { value: 'shadow', selectionStart: 2, selectionEnd: 6, type: 'text' } } };
+  assert.equal(run(page(host)), 'adow');
+  // A cross-origin frame: its document can't be read, the outer page's selection counts.
+  const foreign = { get contentDocument() { throw new Error('blocked'); } };
+  assert.equal(run(page(foreign, 'outer')), 'outer');
+});
+
 test('Edge: where it is looked for, how it starts, where its port is written', () => {
   assert.equal(edgePaths('C:\\Users\\ann')[0], 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe');
   assert.equal(manifestOf('C:\\x\\msedge.exe'), 'C:\\x\\msedge.VisualElementsManifest.xml');
@@ -48,6 +102,9 @@ test('Edge: where it is looked for, how it starts, where its port is written', (
   assert.ok(script.includes("Get-Process -Name 'herdr-app'"), 'Edge ends when Herdr is gone');
   assert.ok(script.includes('--disk-cache-size=104857600'), "Edge's disk cache: 100 MB at most");
   assert.ok(edgeArgs('p').includes('--user-data-dir=p'));
+  // Both off, or Edge crashes when a page in a DevTools-made context leaves a Microsoft sign-in page.
+  assert.ok(edgeArgs('p').includes('--disable-features=Translate,msEdgeSidebarV2,msGuidedSwitchAllowed,msWebAuthNavigationListener'));
+  assert.ok(script.includes('--disable-features=Translate,msEdgeSidebarV2,msGuidedSwitchAllowed,msWebAuthNavigationListener'), 'the script starts Edge with them');
   assert.deepEqual(parsePort('54914\r\n/devtools/browser/abc\r\n'), { port: 54914, path: '/devtools/browser/abc' });
   assert.equal(parsePort(''), null);
 });

@@ -50,9 +50,16 @@ export const signinsFile = (space) => `${SIGNINS}/${idOf(space)}.bin`;
 export const contextId = (text) => { try { const c = JSON.parse(text)?.context; return /^[0-9A-F]{16,64}$/.test(c) ? c : null; } catch { return null; } };
 
 // Edge's arguments: headless, its own profile, a free port written to DevToolsActivePort.
+// EDGE_FEATURES_OFF: Translate and the sidebar have no place in a pane. msGuidedSwitchAllowed and
+// msWebAuthNavigationListener: with either on, a page in a context made over DevTools (every
+// space's and agent's) that leaves a Microsoft sign-in page crashed all of Edge (0xC0000005 in
+// EdgeIgnoreCAWTracker::HasIgnoreCAWCookie, called by EdgeGuidedSwitchHelper, which offers to switch
+// Edge profiles; that tracker doesn't exist in such a context). Measured with Edge 159: with both
+// off it lives, with one off it still crashes. The names are Edge's and may change with a new Edge.
+export const EDGE_FEATURES_OFF = ["Translate", "msEdgeSidebarV2", "msGuidedSwitchAllowed", "msWebAuthNavigationListener"];
 export function edgeArgs(profile) {
   return ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-    `--disk-cache-size=${CACHE_BYTES}`, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-features=Translate,msEdgeSidebarV2", "about:blank"];
+    `--disk-cache-size=${CACHE_BYTES}`, "--no-first-run", "--no-default-browser-check", "--disable-sync", `--disable-features=${EDGE_FEATURES_OFF.join(",")}`, "about:blank"];
 }
 
 // One Windows command line from arguments (the quoting CommandLineToArgvW reads back).
@@ -226,28 +233,76 @@ const SPECIAL = {
 // Ctrl (Cmd) shortcuts headless Edge only follows as editing commands.
 const EDITING = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo", y: "redo" };
 
+const printable = (ch) => typeof ch === "string" && ch.length > 0 && !/[\u0000-\u001f\u007f]/.test(ch);
+
+// Windows' AltGr arrives as Ctrl+Alt with the character it types (`@` is AltGr+Q on a German
+// keyboard, `{` AltGr+7): that is typing, not a shortcut. Ctrl+Alt with the key's own letter or
+// digit (as an agent's "ctrl+alt+q" spells it) stays a shortcut.
+export function altGr(e) {
+  const m = e?.modifiers ?? {}, ch = e?.key_char, key = String(e?.key ?? "").toLowerCase();
+  return Boolean(m.control && m.alt && !m.platform && printable(ch) && !(/^[a-z0-9]$/.test(key) && ch.toLowerCase() === key));
+}
+
 // A Herdr key event -> the DevTools key events that type it, or null when the page shouldn't get it.
 export function keyEvents(e) {
   const m = e?.modifiers ?? {}, bits = modifiers(m), key = String(e?.key ?? "").toLowerCase();
-  const shortcut = m.control || m.platform;
-  if (shortcut && EDITING[key]) {
+  const typesAltGr = altGr(e);
+  const shortcut = (m.control || m.platform) && !typesAltGr;
+  if (shortcut && !m.alt && EDITING[key]) {
     const command = key === "z" && m.shift ? "redo" : EDITING[key];
     return [{ type: "keyDown", key: e.key, modifiers: bits, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), commands: [command] }, { type: "keyUp", key: e.key, modifiers: bits }];
   }
   const special = SPECIAL[key];
-  if (special) {
+  if (special && !typesAltGr) {
     const [k, code, vk, text] = special;
     const down = { type: text && !shortcut && !m.alt ? "keyDown" : "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: bits };
     if (down.type === "keyDown") Object.assign(down, { text, unmodifiedText: text });
     return [down, { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: bits }];
   }
   const ch = e?.key_char;
-  if (ch && !shortcut && !m.alt) {
+  if (typesAltGr || (ch && !shortcut && !m.alt)) {
     const vk = /^[a-z0-9]$/i.test(ch) ? ch.toUpperCase().charCodeAt(0) : 0;
-    return [{ type: "keyDown", key: ch, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk, modifiers: bits }, { type: "keyUp", key: ch, windowsVirtualKeyCode: vk, modifiers: bits }];
+    // AltGr's Ctrl and Alt are left out: with them the page would take the character for a shortcut.
+    const typed = typesAltGr ? bits & 8 : bits;
+    return [{ type: "keyDown", key: ch, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk, modifiers: typed }, { type: "keyUp", key: ch, windowsVirtualKeyCode: vk, modifiers: typed }];
   }
   return null;
 }
+
+// The person's Ctrl+C, Ctrl+X and Ctrl+V go through the system clipboard: headless Edge keeps a
+// clipboard of its own, which nothing outside it sees. (An agent's keys stay with Edge's.)
+export function clipboardKey(e) {
+  const m = e?.modifiers ?? {}, key = String(e?.key ?? "").toLowerCase();
+  if (!(m.control || m.platform) || m.alt) return null;
+  if (key === "v") return "paste";
+  if (m.shift) return null;
+  return key === "c" ? "copy" : key === "x" ? "cut" : null;
+}
+
+// Clipboard text as the page should get it: Windows' line ends as the web's.
+export const pasteText = (text) => (typeof text === "string" && text ? text.replace(/\r\n?/g, "\n") : null);
+
+// What the page has selected, for Copy and Cut: in a text field its selected part (never a
+// password's), else the page's selection; inside same-origin frames and shadow roots too. A field
+// without a selection API (email: selectionStart is null) is in the page's selection: Edge's
+// getSelection() gives its selected text (measured).
+export const SELECTED_TEXT = `(() => {
+  let doc = document, el = doc.activeElement;
+  for (;;) {
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    let inner = null;
+    try { inner = el && el.contentDocument; } catch (e) {}
+    if (!inner) break;
+    doc = inner;
+    el = doc.activeElement;
+  }
+  if (el && typeof el.value === "string" && typeof el.selectionStart === "number") {
+    if (String(el.type).toLowerCase() === "password") return "";
+    return el.value.slice(Math.min(el.selectionStart, el.selectionEnd), Math.max(el.selectionStart, el.selectionEnd));
+  }
+  const s = doc.getSelection && doc.getSelection();
+  return s ? String(s) : "";
+})()`;
 
 // The browser's own keys, bound to the view's key context: a binding there comes before anything
 // further out, and before the view's on_key_down. Not alt-left/right or alt-d: the layout uses them.

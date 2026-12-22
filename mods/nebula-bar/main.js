@@ -1,8 +1,10 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, theme, run, exec, window, props, layout, shared, setShared, focused, home, appHome, readTextFile, nextCommand, notify, openOverlay, checking } from "herdr";
+import { spaces, theme, run, exec, window, props, layout, shared, setShared, focused, home, appHome, readTextFile, nextCommand, notify, openOverlay, closeOverlay, settings, checking } from "herdr";
 import * as fs from "fs/promises";
 import { matchWallpaper, nextWallpaper, setZoomBorder, ZOOM_BORDER } from "./wallpaper.js";
+import { SelectionWatch, selectionKey } from "./copied.js";
+import { COPIED } from "./system-notify.js";
 import { checkUpdate, applyUpdate } from "./update.js";
 import { BROWSER_FIND, browserTab, panelTab, clearFiles } from "./browser.js";
 import { requestFocus, OPTIONAL_PANELS, panelShown, effectOn } from "./section.js";
@@ -98,8 +100,9 @@ async function clearBrowserData() {
 
 export default class NebulaBar extends View {
   init(_props, cx) {
-    // The bar is in the layout twice; one copy takes the key.
+    // The bar is in the layout twice; one copy takes the key and watches terminal selections.
     if (props()?.part !== "left") return;
+    this.selection = new SelectionWatch();
     // The browser button: where terminal-browser is found (asked once), and always on Windows,
     // where it opens nebula-browser (browser.js).
     const windows = window()?.platform === "windows" || /^[a-z]:/i.test(home() ?? "");
@@ -160,6 +163,22 @@ export default class NebulaBar extends View {
     return this.left(row, t);
   }
 
+  // A mouse selection in a terminal, which Herdr copied when the button went up: as in the herdr
+  // TUI the highlight goes and a short note says so (copied.js). With Herdr's `copy_on_select: false`
+  // nothing was copied, and the selection stays for Ctrl+Shift+C.
+  released(cx) {
+    const done = this.selection?.release(focused(), Date.now());
+    if (!done || settings()?.copy_on_select === false) return;
+    cx.timer.after(done.wait, () => {
+      // A press since (the third click of a triple click, a new selection) made another one: it counts.
+      if (selectionKey(focused()) !== done.key) return;
+      run("terminal.clear_selection", { terminal: done.terminal });
+      // One note at a time, however fast you copy.
+      if (this.copiedNote) closeOverlay(this.copiedNote);
+      this.copiedNote = notify({ title: COPIED, level: "success", timeout: 1500 });
+    });
+  }
+
   // The right part holds the window buttons, or nothing where the system draws its own.
   fit(buttons) {
     this.buttons = buttons;
@@ -180,7 +199,9 @@ export default class NebulaBar extends View {
       this.zoomed = zoomed;
     }
     const space = list.find((s) => s.active);
-    const cwd = focused()?.cwd;
+    const f = focused();
+    this.selection?.see(f, Date.now());
+    const cwd = f?.cwd;
     // Windows folders come with backslashes.
     const here = cwd ? (cwd === home() ? "~" : cwd.split(/[\\/]/).filter(Boolean).pop()) : null;
     const sep = () => div().flex_none().mx(10).text_color(t.border).child("│");
@@ -190,6 +211,9 @@ export default class NebulaBar extends View {
     const buttons = Boolean(w?.buttons);
     if (buttons !== this.buttons) this.fit(buttons);
     return row.pl(w?.platform === "macos" && !w.fullscreen ? 76 : 4)
+      // The whole window's left drags and releases, terminals' too, for `released`.
+      .on_window_mouse_move((e) => this.selection?.move(e.pressed_button === "left", Date.now()))
+      .on_window_mouse_up("left", (_e, cx) => this.released(cx))
       .child(own(div().id("menu").flex_none().size(24).mr(6).flex().items_center().justify_center().cursor_pointer()
         .hover((s) => s.bg(t.hover)).on_click(() => run("mod.open", { name: "nebula-palette" }))
         .text_color(t.accent).child(svg("mods/nebula-bar/nebula.svg").size(14))))

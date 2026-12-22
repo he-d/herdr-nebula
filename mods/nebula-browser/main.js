@@ -23,7 +23,7 @@ import { hc, exec, run, home, appHome, props, theme, settings, window, panes, sp
 import { WebSocket } from "websocket";
 import { Buffer } from "buffer";
 import * as fs from "fs/promises";
-import { EDGE_NAME, wipeRun, RUNNING, SCRIPT_VERSION, edgesOwn, edgePaths, manifestOf, edgeRun, edgeScript, scriptCommand, SCRIPT, SPACES, spaceFile, contextId, HISTORY, parseHistory, addVisit, suggest, parsePort, toUrl, keyEvents, modifiers, BUTTONS, KEY_CONTEXT, BINDINGS, AGENTS, agentFile, holdFile, parseAgent, agentNote } from "./cdp.js";
+import { EDGE_NAME, wipeRun, RUNNING, SCRIPT_VERSION, edgesOwn, edgePaths, manifestOf, edgeRun, edgeScript, scriptCommand, SCRIPT, SPACES, spaceFile, contextId, HISTORY, parseHistory, addVisit, suggest, parsePort, toUrl, keyEvents, clipboardKey, pasteText, SELECTED_TEXT, modifiers, BUTTONS, KEY_CONTEXT, BINDINGS, AGENTS, agentFile, holdFile, parseAgent, agentNote } from "./cdp.js";
 import { browserKeeps, applyBrowserKeeps } from "./section.js";
 
 const I = (name) => `mods/nebula-browser/${name}.svg`;
@@ -627,10 +627,13 @@ export default class Browser extends View {
   keyDown(e, cx) {
     this.active();
     const k = e.keystroke;
-    const shortcut = e.modifiers?.control || e.modifiers?.platform;
+    // Not with Alt: Ctrl+Alt is AltGr on Windows, which types (AltGr+L is ł on a Polish keyboard).
+    const shortcut = (e.modifiers?.control || e.modifiers?.platform) && !e.modifiers?.alt;
+    const clip = clipboardKey(e);
     if ((shortcut && e.key === "l") || k === "f6") this.focusAddress(cx);
     else if (k === "ctrl-f5" || k === "shift-f5") this.reload(true);
     else if (k === "f5" || (shortcut && e.key === "r")) this.reload();
+    else if (clip) this.clipboard(clip, e, cx);
     else {
       const events = keyEvents(e);
       if (!events) return;
@@ -638,6 +641,25 @@ export default class Browser extends View {
     }
     cx.stop_propagation();
     cx.notify();
+  }
+
+  // Paste types the system clipboard's text where the page's cursor is (no text there, an image:
+  // Edge pastes its own clipboard). Copy and Cut put the page's selection on the system clipboard,
+  // read before the keys go on, so Cut still finds it; Edge's clipboard gets it too.
+  clipboard(what, e, cx) {
+    const events = keyEvents(e) ?? [];
+    if (what === "paste") {
+      const text = pasteText(cx.read_from_clipboard());
+      if (text) this.send("Input.insertText", { text });
+      else for (const ev of events) this.send("Input.dispatchKeyEvent", ev);
+      return;
+    }
+    cx.spawn(async (cx) => {
+      const r = await this.send("Runtime.evaluate", { expression: SELECTED_TEXT, returnByValue: true });
+      const text = r?.result?.value;
+      if (typeof text === "string" && text) cx.write_to_clipboard(text);
+      for (const ev of events) this.send("Input.dispatchKeyEvent", ev);
+    });
   }
 
   // Drawing --------------------------------------------------------------------------------

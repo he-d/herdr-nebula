@@ -2,7 +2,8 @@
 // level, icon, action }); replace this mod to restyle them all. Click to
 // run its action (e.g. go to the agent) and dismiss it.
 // Settings → Alerts → Notifications → System: each note goes to the system's notifications
-// instead (system-notify.js) and this copy closes at once; one the system won't take shows here.
+// instead (system-notify.js) and this copy closes at once; one the system won't take shows here,
+// and so does "Copied to clipboard" after a terminal selection.
 
 import { surface, UI } from "./ui.js";
 import { View, div, image } from "gpui-kit";
@@ -18,9 +19,9 @@ let windowsApp = null;
 export default class Toast extends View {
   init(_props, cx) {
     // `herdr-app check` runs init for real: post nothing then.
-    if (deliveryOf(shared(NOTIFICATIONS)) !== "system" || checking()) return;
-    this.handing = true;
     const p = props() ?? {};
+    if (deliveryOf(shared(NOTIFICATIONS), p) !== "system" || checking()) return;
+    this.handing = true;
     cx.spawn(async (cx) => {
       try {
         const app = await postToSystem(exec, window()?.platform, p, windowsApp);
