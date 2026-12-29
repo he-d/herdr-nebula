@@ -26,6 +26,7 @@ const GROUPS = ["Recent", "Nebula", "Tab", "Pane", "Space", "Layout", "Terminal"
 const NEBULA = [
   ["nebula-bar.focus-spaces", {}, "Focus spaces list", "sidebar keyboard select switch"],
   ["nebula-bar.focus-agents", {}, "Focus agents list", "sidebar keyboard select"],
+  ["nebula-agents.toggle-view", {}, "Agents as a universe or a list", "agents view stars planets orbit galaxy space"],
   ["nebula-bar.focus-files", {}, "Focus files", "explorer tree panel keyboard open"],
   ["nebula-bar.focus-changes", {}, "Focus git changes", "commit diff stage panel keyboard"],
   ["nebula-bar.focus-devops", {}, "Focus DevOps work items", "azure tasks bugs panel keyboard"],

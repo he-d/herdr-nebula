@@ -6,6 +6,7 @@
     "test": "node scripts/sync-ui.mjs --check && node --test tests/*.mjs",
     "sync-ui": "node scripts/sync-ui.mjs",
     "backgrounds": "node scripts/generate-backgrounds.mjs",
-    "blackhole": "node scripts/generate-blackhole-sprites.mjs"
+    "blackhole": "node scripts/generate-blackhole-sprites.mjs",
+    "universe": "node scripts/generate-universe-sprites.mjs"
   }
 }

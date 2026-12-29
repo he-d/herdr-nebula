@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Agents as a universe: the orbit button in the agents' header, `v` there, or the palette's "Agents as a universe or a list" shows the agents as stars instead of a list, after [Agent Universe](https://github.com/he-d/agent-universe). Each agent is a star in its program's colour, its sub-agents planets going round it; each machine's stars sit in a ring of their own, and all of it turns slowly counterclockwise. Idle, a star breathes; working, it is a black hole with a turning disk; with a question it swells and flickers and "Needs you" shows at the top; done, it goes supernova and keeps a green ring until you look. New agents light up, ended ones fade, new sub-agents come out of their star and go back in when they end. A click goes to the agent, a right-click shows its menu. The choice is kept; the folded sidebar keeps the list. Every motion that repeats is Herdr's own animation; the view itself redraws once a second.
+
 ### Removed
 
 - The black hole wallpaper (`2-black-hole.png`). The galaxy stays; pictures of your own in `~/.config/herdr-app/backgrounds/nebula/` take turns with it through "Next wallpaper". An update deletes the old file, and if it was shown, the galaxy takes its place.

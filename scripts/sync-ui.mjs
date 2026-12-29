@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const modules = { 'ui.js': 'ui/components.js', 'ui-actions.js': 'ui/actions.js', 'scroll-rail.js': 'ui/scroll-rail.js', 'section.js': 'ui/section.js', 'worklist.js': 'ui/worklist.js', 'text.js': 'ui/text.js', 'editors.js': 'ui/editors.js', 'state-colors.js': 'ui/state-colors.js', 'titles.js': 'ui/titles.js', 'system-notify.js': 'ui/system-notify.js', 'program-icon.js': 'ui/program-icon.js' };
+const modules = { 'ui.js': 'ui/components.js', 'ui-actions.js': 'ui/actions.js', 'scroll-rail.js': 'ui/scroll-rail.js', 'section.js': 'ui/section.js', 'worklist.js': 'ui/worklist.js', 'text.js': 'ui/text.js', 'editors.js': 'ui/editors.js', 'state-colors.js': 'ui/state-colors.js', 'titles.js': 'ui/titles.js', 'system-notify.js': 'ui/system-notify.js', 'program-icon.js': 'ui/program-icon.js', 'layout-rects.js': 'ui/layout-rects.js' };
 const outputs = new Map();
 for (const file of await readdir(path.join(root, 'mods'), { recursive: true })) {
   if (!file.endsWith('.js')) continue;
   const source = await readFile(path.join(root, 'mods', file), 'utf8');
-  for (const match of source.matchAll(/from ["'](?:\.\.\/|\.\/)((?:ui(?:-actions)?|scroll-rail|section|worklist|text|editors|state-colors|titles|system-notify|program-icon)\.js)["']/g)) {
+  for (const match of source.matchAll(/from ["'](?:\.\.\/|\.\/)((?:ui(?:-actions)?|scroll-rail|section|worklist|text|editors|state-colors|titles|system-notify|program-icon|layout-rects)\.js)["']/g)) {
     outputs.set(path.join('mods', file.split(path.sep)[0], match[1]), modules[match[1]]);
   }
 }
