@@ -77,7 +77,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Browser on Windows, for agents: the MCP server (tools, snapshot text, refs, keys, the session's browser context, panes, Edge's lifetime, install) | `mcp/nebula-browser.mjs` |
 | Notifications (layout root `toast`) | `mods/nebula-toast/main.js` |
 | Program icons in tabs and pane headers: the coloured logos that replace Herdr's one-colour glyphs (Neovim, `mods/nebula-chrome/neovim.svg`) | `ui/program-icon.js`, then `npm run sync-ui` |
-| Notifications in the system's center: the setting's key and the command per platform, the notes that stay in Herdr (`COPIED`) (shared, no herdr imports, tested) | `ui/system-notify.js`, then `npm run sync-ui` |
+| Notifications in the system's center: the setting's key and the command per platform, Windows' script (`WINDOWS_SCRIPT`, written to `data/nebula-toast/notify.ps1`; the app it posts as kept in `windows-app.txt`), the notes that stay in Herdr (`COPIED`) (shared, no herdr imports, tested; the script runs for real on Windows) | `ui/system-notify.js`, then `npm run sync-ui` |
 | Terminal selection: "Copied to clipboard" and the highlight cleared after a mouse selection; which release finished a selection, how long before it clears (no imports, tested) | `mods/nebula-bar/copied.js` (`SelectionWatch`, `AFTER_DRAG`, `AFTER_CLICK`); the window's mouse, the clear and the note in `mods/nebula-bar/main.js` (`released`) |
 | Settings → Alerts → Notifications (In Herdr or System, Send a test) | `mods/nebula-settings/main.js` (`notifications`) |
 | Terminal right-click menu (layout root `terminal_menu`), space and tab menus | `mods/nebula-menu/main.js` |

@@ -1,6 +1,7 @@
 // App-owned settings mod. Writes changes immediately; no Save step.
 
 import { surface } from "./ui.js";
+import * as fs from "fs/promises";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { hc, run, exec, home, shared, setShared, theme, updates, telemetry, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, window, notify } from "herdr";
@@ -356,7 +357,7 @@ export default class Settings extends View {
       cx.notify();
       cx.spawn(async (cx) => {
         try {
-          await postToSystem(exec, platform, note);
+          await postToSystem(exec, platform, note, { appHome: appHome(), fs });
           this.notifyTest = { ok: true, message: `Sent to ${where}.` };
         } catch (e) {
           this.notifyTest = { ok: false, message: String(e?.message ?? e) };
