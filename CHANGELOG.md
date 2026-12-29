@@ -5,8 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- The black hole wallpaper (`2-black-hole.png`). The galaxy stays; pictures of your own in `~/.config/herdr-app/backgrounds/nebula/` take turns with it through "Next wallpaper". An update deletes the old file, and if it was shown, the galaxy takes its place.
+
 ### Fixed
 
+- "Next wallpaper" on Windows: it listed the wallpapers with `ls`, which Windows doesn't have, so it did nothing.
 - System notifications on Windows (Settings → Alerts → Notifications → System) no longer come seconds after the sound. Finding Herdr in the Start menu took 2–3 s and was forgotten at every start of Herdr and every layout update; it is kept now (`data/nebula-toast/windows-app.txt`). The script is a file now (`data/nebula-toast/notify.ps1`) instead of `-EncodedCommand`, whose start took about 2 s more for each note on some computers. A note takes about 0.6 s, PowerShell starting.
 
 ## [1.4.1] - 2026-12-21

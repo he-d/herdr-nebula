@@ -16,7 +16,6 @@ export const FLASH = { file: "mods/nebula-blackhole/flash.png", size: 192 };
 // Where the galaxy sits in the wallpaper (fractions of its size), and how much of it a cell shows:
 // a cell's side is SPAN times the wallpaper's height.
 export const GALAXY = { file: "1-spiral-galaxy.png", x: 0.63, y: 0.5, span: 1.25 };
-export const HOLE = { file: "2-black-hole.png", x: 0.66, y: 0.5 };
 
 // At most this many text pieces move at once.
 export const MAX_CHUNKS = 240;

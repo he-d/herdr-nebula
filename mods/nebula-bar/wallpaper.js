@@ -1,7 +1,11 @@
 import { exec, appHome, layout, readTextFile, writeTextFile, window } from "herdr";
+import * as fs from "fs/promises";
 
 // The layout's own wallpapers, for every theme.
 const WALLPAPERS = "backgrounds/nebula";
+// Wallpapers an earlier version shipped. An update only adds files, so the bar deletes these when
+// it starts (matchWallpaper), after putting the first wallpaper in place of one that was shown.
+export const RETIRED = [`${WALLPAPERS}/2-black-hole.png`];
 
 const cache = () => `${appHome()}/backgrounds/desktop`;
 
@@ -103,17 +107,19 @@ async function desktopWallpaper() {
 
 let updating = Promise.resolve();
 
-// The desktop's picture while following it, else one of the layout's own (kept if already shown).
+// The desktop's picture while following it, else one of the layout's own (kept if already shown
+// and not retired).
 export function matchWallpaper() {
   updating = updating.catch(() => {}).then(async () => {
     const desktop = await desktopWallpaper();
+    const shown = wallpaperLayout()?.background?.image;
     if (desktop) {
-      if (wallpaperLayout()?.background?.image !== desktop) await setWallpaper(desktop);
-      return;
+      if (shown !== desktop) await setWallpaper(desktop);
+    } else if (!shown?.startsWith(`${WALLPAPERS}/`) || RETIRED.includes(shown)) {
+      const [first] = await wallpapers();
+      if (first) await setWallpaper(first);
     }
-    if (wallpaperLayout()?.background?.image?.startsWith(`${WALLPAPERS}/`)) return;
-    const [first] = await wallpapers();
-    if (first) await setWallpaper(first);
+    for (const old of RETIRED) await fs.unlink(`${appHome()}/${old}`).catch(() => {});
   });
   return updating;
 }
@@ -137,16 +143,19 @@ export function nextWallpaper() {
         return;
       }
     }
-    await setWallpaper(all[(all.indexOf(wallpaperLayout()?.background?.image) + 1) % all.length]);
+    const shown = wallpaperLayout()?.background?.image;
+    const next = all[(all.indexOf(shown) + 1) % all.length];
+    // The only one, already shown: writing the layout again would change nothing.
+    if (next !== shown) await setWallpaper(next);
   });
   return updating;
 }
 
-// The layout's wallpapers: backgrounds/nebula/, in name order. None: [].
+// The layout's wallpapers: the pictures in backgrounds/nebula/ (the shipped one and any added
+// there), in name order, retired ones left out. None: []. Read with fs, not `ls`: Windows has none.
 export async function wallpapers() {
-  const r = await exec("ls", ["-1", `${appHome()}/${WALLPAPERS}`]).catch(() => null);
-  if (r?.code !== 0) return [];
-  return r.stdout.split("\n").map((f) => f.trim()).filter((f) => /\.(webp|jpe?g|png)$/i.test(f)).map((f) => `${WALLPAPERS}/${f}`);
+  const names = await fs.readdir(`${appHome()}/${WALLPAPERS}`).catch(() => []);
+  return names.filter((f) => /\.(webp|jpe?g|png)$/i.test(f)).sort().map((f) => `${WALLPAPERS}/${f}`).filter((w) => !RETIRED.includes(w));
 }
 
 function findRoot(node) {

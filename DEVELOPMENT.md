@@ -10,7 +10,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Layout preview in Herdr's settings | `layouts/nebula.svg` |
 | Theme colors | `themes/kanagawa.json` |
 | Wallpapers (every theme) | `backgrounds/nebula/` |
-| Galaxy and black hole wallpapers | `scripts/generate-backgrounds.mjs` (`npm run backgrounds`) |
+| Galaxy wallpaper (and the black hole the closing effect's sprites reuse) | `scripts/generate-backgrounds.mjs` (`npm run backgrounds`) |
 | Black hole effect: durations (`APP_MS`, `TAB_MS`), the galaxy's schedule, where the sprite goes, text pieces and their spiral, pane geometry (no imports, tested) | `mods/nebula-blackhole/effect.js` |
 | Black hole effect: what it reads (`hc get`, `hc read`, the split tree), the layers it draws, abort, what happens after | `mods/nebula-blackhole/main.js` |
 | Black hole effect: on or off (Settings → Look → Closing effect) | `ui/section.js` (`effectOn`, `setEffect`), `mods/nebula-settings/look.js` |

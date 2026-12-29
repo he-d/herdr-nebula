@@ -177,3 +177,31 @@ test('turning desktop wallpaper off restores the layout wallpaper inside a wrapp
     await mod.nextWallpaper();
     assert.equal(state.current.children[0].background.image, 'backgrounds/nebula/2.png');
   }));
+
+test('a retired wallpaper gives way to the first one and goes; added pictures stay and take turns', () =>
+  desktopCase('windows', async (mod, state, root, app) => {
+    const [retired] = mod.RETIRED;
+    assert.equal(retired, 'backgrounds/nebula/2-black-hole.png');
+    await writeFile(`${app}/${retired}`, 'old');
+    assert.deepEqual(await mod.wallpapers(), ['backgrounds/nebula/1.png', 'backgrounds/nebula/2.png']);
+    state.current = { background: { image: retired, fit: 'cover' }, children: [] };
+    await mod.matchWallpaper();
+    assert.deepEqual(state.current.background, { image: 'backgrounds/nebula/1.png', fit: 'cover' });
+    await assert.rejects(readFile(`${app}/${retired}`), /ENOENT/);
+    // A picture someone put there is the layout's too; a shown one stays at the next start.
+    await writeFile(`${app}/backgrounds/nebula/3-mine.jpg`, 'mine');
+    await mod.nextWallpaper();
+    await mod.nextWallpaper();
+    assert.equal(state.current.background.image, 'backgrounds/nebula/3-mine.jpg');
+    const writes = state.calls.filter(([cmd]) => cmd === 'herdr-app').length;
+    await mod.matchWallpaper();
+    assert.equal(state.calls.filter(([cmd]) => cmd === 'herdr-app').length, writes);
+    await mod.nextWallpaper();
+    assert.equal(state.current.background.image, 'backgrounds/nebula/1.png');
+    // The galaxy alone (as shipped): Next wallpaper leaves the layout alone.
+    await rm(`${app}/backgrounds/nebula/2.png`);
+    await rm(`${app}/backgrounds/nebula/3-mine.jpg`);
+    const before = state.calls.filter(([cmd]) => cmd === 'herdr-app').length;
+    await mod.nextWallpaper();
+    assert.equal(state.calls.filter(([cmd]) => cmd === 'herdr-app').length, before);
+  }));
