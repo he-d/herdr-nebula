@@ -9,6 +9,7 @@ import { surface, inputFrame, UI } from "./ui.js";
 import { runNebula } from "./ui-actions.js";
 import { View, div, svg } from "gpui-kit";
 import { requestClose } from "./close.js";
+import { keyHint } from "./key-hint.js";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { commands, layouts, keys, theme, props, closeOverlay, shared, window as win } from "herdr";
 
@@ -26,6 +27,7 @@ const GROUPS = ["Recent", "Nebula", "Tab", "Pane", "Space", "Layout", "Terminal"
 const NEBULA = [
   ["nebula-bar.focus-spaces", {}, "Focus spaces list", "sidebar keyboard select switch"],
   ["nebula-bar.focus-agents", {}, "Focus agents list", "sidebar keyboard select"],
+  ["nebula-agents.toggle-view", {}, "Agents as a universe or a list", "agents view stars planets orbit galaxy space"],
   ["nebula-bar.focus-files", {}, "Focus files", "explorer tree panel keyboard open"],
   ["nebula-bar.focus-changes", {}, "Focus git changes", "commit diff stage panel keyboard"],
   ["nebula-bar.focus-devops", {}, "Focus DevOps work items", "azure tasks bugs panel keyboard"],
@@ -130,14 +132,13 @@ function entries() {
   return list.map((e) => ({ ...e, id: `${e.name}:${JSON.stringify(e.args)}` }));
 }
 
-// The key bound to an entry: `name` or `name:value` in keys.json.
+// The key bound to an entry: `name` or `name:value` in keys.json. This layout's own section
+// first (it wins over global while the layout shows); on Windows a key without the Windows key
+// where there is one, since Windows keeps most of those (super-f zooms as ctrl-shift-z there).
 function keyOf(e, bound) {
   const v = Object.values(e.args)[0];
   const want = v === undefined ? e.name : `${e.name}:${v}`;
-  // This layout's own section first: it wins over global while the layout shows.
-  const here = `layout:${shared("layout") ?? ""}`;
-  const k = bound.find((b) => b.section === here && b.action === want) ?? bound.find((b) => b.section === "global" && b.action === want);
-  return k ? k.keys : null;
+  return keyHint(bound, want, { layout: shared("layout") ?? "", platform: win()?.platform });
 }
 
 // "ctrl-shift-p" -> ["ctrl", "shift", "p"]; "ctrl--" -> ["ctrl", "-"].

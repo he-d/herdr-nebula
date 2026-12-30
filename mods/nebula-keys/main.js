@@ -1,11 +1,14 @@
 // Every key binding Herdr has (keys()), grouped by where it works, then by type.
 // Click a heading to fold it (remembered); typing a filter shows every match. Esc closes.
+// On Windows a key Windows keeps for itself (Win+F and most Win keys) is dimmed and names the
+// key that does the same there.
 
 import { surface, inputFrame, UI } from "./ui.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { keys, theme, shared, props, closeOverlay } from "herdr";
+import { keys, theme, shared, props, closeOverlay, window } from "herdr";
 import { GROUPS, describe, fold, keyParts, matches } from "./describe.js";
+import { windowKeyNote } from "./key-hint.js";
 
 // The shown layout's own keys win over global ones, so they come first.
 function title(section, layout) {
@@ -33,8 +36,9 @@ export default class NebulaKeys extends View {
   }
 
   render() {
-    const t = theme(), layout = shared("layout"), q = this.query;
-    const all = keys().map((k) => ({ ...k, ...describe(k.action) }))
+    const t = theme(), layout = shared("layout"), q = this.query, platform = window()?.platform;
+    const bound = keys() ?? [];
+    const all = bound.map((k) => ({ ...k, ...describe(k.action) }))
       .filter((k) => matches(k, q));
     const own = new Set(all.filter((k) => k.section === `layout:${layout}`).map((k) => k.keys));
     const sections = [...new Set(all.map((k) => k.section))]
@@ -47,11 +51,15 @@ export default class NebulaKeys extends View {
       .text_color(on ? t.accent : t.foreground).child(p);
     const row = (section, k) => {
       // A global key this layout binds too does the layout's action here.
-      const shadowed = section === "global" && (own.has(k.keys) || (k.run && own.has(`${k.keyBase}${k.from}`))), on = section === mine;
+      const shadowed = section === "global" && (own.has(k.keys) || (k.run && own.has(`${k.keyBase}${k.from}`)));
+      // Windows keeps it: say so, and which key does the same there.
+      const taken = platform === "windows" && !k.run ? windowKeyNote(bound, k, layout) : null;
+      const on = section === mine && !taken;
       return h_flex().id(`k-${section}-${k.keys}`).h(28).flex_none().pl(44).pr(10).gap(12).items_center().hover((s) => s.bg(t.hover))
-        .child(h_flex().w(200).flex_none().gap(3).items_center().children(keyParts(k.keys).map((p) => chip(p, on))))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(on ? t.foreground : shadowed ? t.dim : t.muted).child(describe(k.action).label))
-        .child(div().flex_none().max_w(200).truncate().text_size(11).text_color(t.dim).child(shadowed ? "overridden here" : k.action));
+        .when(Boolean(taken), (el) => el.tooltip(taken?.tip ?? ""))
+        .child(h_flex().w(200).flex_none().gap(3).items_center().when(Boolean(taken), (el) => el.opacity(0.55)).children(keyParts(k.keys).map((p) => chip(p, on))))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(on ? t.foreground : shadowed || taken ? t.dim : t.muted).child(describe(k.action).label))
+        .child(div().flex_none().max_w(200).truncate().text_size(11).text_color(t.dim).child(shadowed ? "overridden here" : taken ? taken.note : k.action));
     };
     const rows = (section) => {
       const list = all.filter((k) => k.section === section);

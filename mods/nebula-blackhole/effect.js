@@ -1,7 +1,10 @@
-// The black hole effect's logic, without imports: timing, geometry, text chunks and paths.
+// The black hole effect's logic: timing, geometry, text chunks and paths. Its only import is
+// layout-rects.js (shared, no imports either), so Node loads it as is.
 // main.js draws what this file computes; scripts/generate-blackhole-sprites.mjs renders the
 // sprite sheet from frameParams(), so the art and the motion share one schedule.
 // Tested in tests/blackhole.test.mjs.
+
+import { share, layoutRects } from "./layout-rects.js";
 
 // How long each effect runs, in ms. Quitting plays the long one, closing a tab the short one.
 export const APP_MS = 1500;
@@ -16,7 +19,6 @@ export const FLASH = { file: "mods/nebula-blackhole/flash.png", size: 192 };
 // Where the galaxy sits in the wallpaper (fractions of its size), and how much of it a cell shows:
 // a cell's side is SPAN times the wallpaper's height.
 export const GALAXY = { file: "1-spiral-galaxy.png", x: 0.63, y: 0.5, span: 1.25 };
-export const HOLE = { file: "2-black-hole.png", x: 0.66, y: 0.5 };
 
 // At most this many text pieces move at once.
 export const MAX_CHUNKS = 240;
@@ -116,48 +118,8 @@ export function coverRect(imageWidth, imageHeight, width, height) {
   return { x: (width - w) / 2, y: (height - h) / 2, w, h, scale };
 }
 
-const pad = (p) => (Array.isArray(p) ? { y: p[0] ?? 0, x: p[1] ?? p[0] ?? 0 } : { y: p ?? 0, x: p ?? 0 });
-
-// Splits `length` among sizes ({px} | {weight}, missing: weight 1) with `gap` between them.
-export function share(sizes, length, gap = 0) {
-  const room = length - gap * Math.max(0, sizes.length - 1);
-  const fixed = sizes.reduce((sum, s) => sum + (s?.px ?? 0), 0);
-  const weights = sizes.reduce((sum, s) => sum + (s?.px === undefined ? s?.weight ?? 1 : 0), 0);
-  const left = Math.max(0, room - fixed);
-  return sizes.map((s) => (s?.px !== undefined ? s.px : weights > 0 ? (left * (s?.weight ?? 1)) / weights : 0));
-}
-
-// The rectangle of every node of a layout tree (layouts/<name>.json as layout() gives it) in a
-// width x height window: rows and columns share their room by px and weight, minus padding and
-// gaps; hidden nodes take none; a stack shows its active child. Returns { rects: {id: rect},
-// tab: {node, rect} | null } where tab is the block that shows the active tab.
-export function layoutRects(root, width, height) {
-  const rects = {};
-  let tab = null;
-  const walk = (node, rect) => {
-    if (!node || node.hidden) return;
-    if (node.id) rects[node.id] = rect;
-    if (node.content?.tab) tab = { node, rect };
-    const kids = (node.children ?? []).filter((c) => !c.hidden);
-    if (!kids.length) return;
-    const p = pad(node.padding);
-    const inner = { x: rect.x + p.x, y: rect.y + p.y, w: Math.max(0, rect.w - 2 * p.x), h: Math.max(0, rect.h - 2 * p.y) };
-    if (node.type === "stack") {
-      const shown = kids.find((c) => c.id === node.active) ?? kids[0];
-      return walk(shown, inner);
-    }
-    const row = node.type === "row";
-    const gap = (node.gap ?? 0) + (node.divider?.width ?? 0);
-    const lengths = share(kids.map((c) => c.size), row ? inner.w : inner.h, gap);
-    let at = row ? inner.x : inner.y;
-    kids.forEach((kid, i) => {
-      walk(kid, row ? { x: at, y: inner.y, w: lengths[i], h: inner.h } : { x: inner.x, y: at, w: inner.w, h: lengths[i] });
-      at += lengths[i] + gap;
-    });
-  };
-  walk(root, { x: 0, y: 0, w: width, h: height });
-  return { rects, tab };
-}
+// Where the layout's nodes are: ui/layout-rects.js, shared with the agents' universe view.
+export { share, layoutRects };
 
 // The panes of a tab's split tree (the core's herdr-app document: rows, columns and blocks with
 // {weight} sizes) inside `rect`, `gap` px apart. `zoomed`: that pane alone fills the rect.

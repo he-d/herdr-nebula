@@ -5,6 +5,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-30
+
+### Added
+
+- Claude's own sub-agents in the agents' universe: an optional Claude Code hook (`node hooks/claude-subagents.mjs install`) labels Claude's terminal while each of its Agent tool's sub-agents runs, and the universe draws them as planets round Claude's star. Herdr itself only sees sub-agents started with `hc run`.
+- Agents as a universe: the orbit button in the agents' header, `v` there, or the palette's "Agents as a universe or a list" shows the agents as stars instead of a list, after [Agent Universe](https://github.com/he-d/agent-universe). Each agent is a star in its program's colour, its sub-agents planets going round it; each machine's stars sit in a ring of their own, and all of it turns slowly counterclockwise. Idle, a star breathes; working, it is a black hole with a turning disk; with a question it swells, big and bright, rings go out from it and "Needs you" shows at the top; done, it goes supernova and keeps a green ring until you look. New agents light up, ended ones fade, new sub-agents come out of their star and go back in when they end. A click goes to the agent, a right-click shows its menu. The choice is kept; the folded sidebar keeps the list. Every motion that repeats is Herdr's own animation; the view itself redraws once a second.
+
+### Changed
+
+- Pane headers: the close button is at the right end, where a window has it (the zoom button was), and every header button says on hover what it does and its key, e.g. "Close this pane (ctrl-shift-x)".
+- The palette and those tooltips name, on Windows, a key without the Windows key where there is one, since Windows keeps most Win+ keys for itself: zoom shows `ctrl-shift-z` (Herdr's own, it always worked) instead of `super-f`, which opens the Feedback Hub there. The keys list dims, on Windows, a key Windows keeps for itself (the Windows key with a letter, digit, space, tab or arrow) and names the key that does the same, e.g. "Windows takes it · ctrl-shift-z"; copy and paste name Herdr's `ctrl-shift-c`/`ctrl-shift-v`.
+
+### Removed
+
+- The black hole wallpaper (`2-black-hole.png`). The galaxy stays; pictures of your own in `~/.config/herdr-app/backgrounds/nebula/` take turns with it through "Next wallpaper". An update deletes the old file, and if it was shown, the galaxy takes its place.
+
+### Fixed
+
+- "Next wallpaper" on Windows: it listed the wallpapers with `ls`, which Windows doesn't have, so it did nothing.
+- System notifications on Windows (Settings → Alerts → Notifications → System) no longer come seconds after the sound. Finding Herdr in the Start menu took 2–3 s and was forgotten at every start of Herdr and every layout update; it is kept now (`data/nebula-toast/windows-app.txt`). The script is a file now (`data/nebula-toast/notify.ps1`) instead of `-EncodedCommand`, whose start took about 2 s more for each note on some computers. A note takes about 0.6 s, PowerShell starting.
+
 ## [1.4.1] - 2026-12-21
 
 ### Changed
@@ -126,7 +147,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.
 
-[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/he-d/herdr-nebula/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/he-d/herdr-nebula/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/he-d/herdr-nebula/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/he-d/herdr-nebula/compare/v1.2.1...v1.3.0

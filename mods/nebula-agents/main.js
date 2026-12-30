@@ -1,6 +1,8 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 // A viewed done agent stays in Done until left. A double-click (or `r`) renames one, a right-click
 // shows its menu: the name is Herdr's for its pane, so the agent and its session keep theirs.
+// The header's second button (or `v`, or the palette) shows them as a universe instead: each
+// agent a star, its sub-agents planets (universe.js, universe-view.js). The rail keeps the list.
 
 import { surface, menuRow } from "./ui.js";
 import { ScrollRail } from "./scroll-rail.js";
@@ -9,9 +11,12 @@ import { View, div, svg } from "gpui-kit";
 import { requestClose } from "./close.js";
 import { runNebula } from "./ui-actions.js";
 import { planet } from "./planet.js";
-import { stateColor } from "./planet-kind.js";
+import { PLANET_COLORS, planetKind, stateColor } from "./planet-kind.js";
+import { Universe, universeArea } from "./universe-view.js";
+import { STEP, demoStars, labelKids } from "./universe.js";
+import { layoutRects } from "./layout-rects.js";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, home } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, home, settings, nextCommand } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -67,6 +72,10 @@ const SORTS = [
   { id: "grouped", label: "Grouped by space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
+// The list or the universe, for every copy and across restarts.
+const universeShown = () => shared("agents.view") === "universe";
+const toggleView = () => setShared("agents.view", universeShown() ? "list" : "universe");
+const WORD = { blocked: "needs you", done: "done", working: "working", idle: "idle" };
 const SECTION = { 4: "needs you", 3: "done", 2: "working", 1: "idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
 
@@ -93,6 +102,25 @@ export default class Agents extends View {
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
+    // The universe moves its stars on every STEP; the list has nothing to move.
+    this.universe = new Universe();
+    cx.timer.every(STEP, (cx) => {
+      if ((universeShown() || this.demo) && !narrow()) cx.notify();
+    });
+    // The palette's "Agents as a universe or a list" (nebula-agents.toggle-view). Each turn
+    // touches cx, so a reloaded copy's old loop ends instead of taking the command.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "toggle-view") toggleView();
+        // A scripted universe to look at (DEVELOPMENT.md); again to stop.
+        if (command === "universe-demo") {
+          this.demo = !this.demo;
+          if (this.demo && !universeShown()) toggleView();
+        }
+        cx.notify();
+      }
+    });
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -271,6 +299,7 @@ export default class Agents extends View {
     const next = step(e, this.order.map((a) => a.address), this.cursor);
     if (next) this.cursor = next;
     else if (e.keystroke === "r") this.rename(this.order.find((a) => a.address === this.cursor)?.pane);
+    else if (e.keystroke === "v") toggleView();
     else if (e.keystroke === "enter" || e.keystroke === "space") {
       const pane = this.order.find((a) => a.address === this.cursor)?.pane;
       if (pane) run("pane.focus", { pane });
@@ -288,6 +317,8 @@ export default class Agents extends View {
     const squeezed = (find(layout(), "sidebar")?.size?.px ?? 243) < 230;
     const sort = sortOf();
     let list = agents();
+    // The universe keeps the agents where they are (space, tab, pane order): sorted, they would jump.
+    const natural = list;
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.migratePins(all);
@@ -376,6 +407,67 @@ export default class Agents extends View {
     for (const a of list) {
       if (detail.get(a.address) == null && seen[`${place(a)}\u0000`] > 1 && !isProgram(a, label(a))) detail.set(a.address, label(a));
     }
+
+    // The universe instead of the list (not on the rail, and not without agents).
+    const showUniverse = (universeShown() || this.demo) && !collapsed && (list.length > 0 || this.demo);
+    const universe = () => {
+      // Stars that were away a while (the list shown, the sidebar folded) start afresh: no
+      // supernovas for what finished meanwhile.
+      if (!this.universeAt || now - this.universeAt > 3 * STEP) this.universe = new Universe();
+      this.universeAt = now;
+      const machineOf = new Map(spaces().map((sp) => [sp.id, sp.machine ?? null]));
+      const labelsOf = new Map(all.map((tm) => [tm.address, tm.labels]));
+      const keyboard = this.handle.is_focused();
+      const few = natural.length <= 5;
+      const stars = this.demo ? demoStars(now, PLANET_COLORS) : natural.map((a) => {
+        // Named as in the priority list: a name you gave it, else its folder; the task in the tooltip.
+        const where = place(a), task = detail.get(a.address);
+        const name = a.pane_name?.trim() || where || task || label(a) || a.address;
+        const host = machineOf.get(a.space) ?? null;
+        // Its sub-agents: Herdr's (started with hc run) and Claude's own (labels from hooks/claude-subagents.mjs).
+        const claude = labelKids(a.address, labelsOf.get(a.address));
+        const kids = [...this.tree(all, a.address).map((k) => ({ address: k.t.address, status: kidStatus(k.t, this.listed) })), ...claude];
+        const when = this.since(a);
+        const cursor = keyboard && this.cursor === a.address;
+        return {
+          address: a.address, pane: a.pane, agent: a, status: a.status, host, hostName: host ?? "this computer",
+          color: PLANET_COLORS[planetKind(a)], label: name, kids, focused: a.focused, cursor,
+          // Every name while there are few; else the ones that matter now (the rest on hover).
+          showLabel: few || a.focused || cursor || this.hovered === a.address || a.status === "blocked" || a.status === "done",
+          tip: [name, ...[where, task].filter((x) => x && x !== name), WORD[a.status], when ? duration(now - when) : null,
+            kids.length ? `${kids.length} sub-agent${kids.length === 1 ? "" : "s"}${claude.length ? ` (${claude.map((k) => k.kind).join(", ")})` : ""}` : null].filter(Boolean).join(" \u00b7 "),
+        };
+      });
+      this.universe.look(stars, now);
+      // Its room: the agents block (from the layout, at zoom 1) less the header and the margins.
+      const view = globalThis.window?.viewport_size?.();
+      const zoom = Number(settings()?.zoom) || 1;
+      const rect = view ? layoutRects(layout(), view.width / zoom, view.height / zoom).rects.agents : null;
+      const w = (rect?.w ?? 243) - 16, h = (rect?.h ?? 360) - 44;
+      const on = {
+        click: (s, e) => s.pane && (e?.click_count === 2 ? this.rename(s.pane) : run("pane.focus", { pane: s.pane })),
+        menu: (s) => s.agent && this.menu(s.agent),
+        hover: (s, over, cx) => {
+          if (over) this.hovered = s.address;
+          else if (this.hovered === s.address) this.hovered = null;
+          cx.notify();
+        },
+      };
+      const drawn = this.universe.render(t, { stars, w, h, now, on });
+      // A birth, a supernova or a question under way needs the view again sooner than the next step.
+      const wake = this.universe.wake(now);
+      if (wake != null && !(this.wakeAt > now && this.wakeAt <= now + wake)) {
+        const at = (this.wakeAt = now + wake);
+        cx.spawn(async (cx) => {
+          await cx.sleep(wake);
+          if (this.wakeAt === at) this.wakeAt = null;
+          cx.notify();
+        });
+      }
+      const asking = stars.filter((st) => st.status === "blocked");
+      return universeArea(t, drawn, asking.length,
+        () => asking[0]?.pane && run("pane.focus", { pane: asking[0].pane }));
+    };
 
     const row = (a, i, subs = []) => {
       const more = detail.get(a.address);
@@ -510,7 +602,9 @@ export default class Agents extends View {
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/nebula-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
-    const rows = collapsed
+    const rows = showUniverse
+      ? []
+      : collapsed
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
@@ -532,7 +626,18 @@ export default class Agents extends View {
             .items_center()
             .justify_between()
             .child(div().text_size(11).text_color(t.dim).child(`agents ${list.length}`))
-            .child(
+            .child(h_flex().gap(2).items_center()
+              .child(div()
+                .id("ag-view")
+                .p(3)
+                .rounded(6)
+                .text_color(t.dim)
+                .hover((s) => s.bg(t.foreground + "14").text_color(t.foreground))
+                .on_click(() => toggleView())
+                .tooltip(universeShown() ? "Show agents as a list (v)" : "Show agents as a universe (v)")
+                .child(svg(`mods/nebula-chrome/${universeShown() ? "list" : "orbit"}.svg`).size(14)))
+              // Sorting says how the list goes; the universe keeps its places.
+              .when(!universeShown(), (el) => el.child(
               div()
                 .id("ag-sort")
                 .text_size(11)
@@ -542,7 +647,7 @@ export default class Agents extends View {
                 .hover((s) => s.bg(t.foreground + "14").text_color(t.foreground))
                 .on_click(() => openOverlay({ frame: "none", mod: "nebula-agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }))
                 .tooltip(`Sort agents: ${sort.label}`)
-                .child(svg(`mods/nebula-chrome/${sort.icon}.svg`).size(14)),
+                .child(svg(`mods/nebula-chrome/${sort.icon}.svg`).size(14)))),
             ),
         ),
       )
@@ -551,6 +656,8 @@ export default class Agents extends View {
       )
       .child(collapsed
         ? this.rail.render("agents-rail", rows, t.chrome, 10)
+        : showUniverse
+        ? universe()
         : v_flex().id("ag-list").flex_1().min_h(0).px(10).pb(10).overflow_y_scrollbar().mode("always").children(rows))
       .when(collapsed, (el) =>
         el.child(

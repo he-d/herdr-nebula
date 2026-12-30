@@ -10,8 +10,8 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Layout preview in Herdr's settings | `layouts/nebula.svg` |
 | Theme colors | `themes/kanagawa.json` |
 | Wallpapers (every theme) | `backgrounds/nebula/` |
-| Galaxy and black hole wallpapers | `scripts/generate-backgrounds.mjs` (`npm run backgrounds`) |
-| Black hole effect: durations (`APP_MS`, `TAB_MS`), the galaxy's schedule, where the sprite goes, text pieces and their spiral, pane geometry (no imports, tested) | `mods/nebula-blackhole/effect.js` |
+| Galaxy wallpaper (and the black hole the closing effect's sprites reuse) | `scripts/generate-backgrounds.mjs` (`npm run backgrounds`) |
+| Black hole effect: durations (`APP_MS`, `TAB_MS`), the galaxy's schedule, where the sprite goes, text pieces and their spiral, pane geometry (tested; the layout's rectangles come from the shared `ui/layout-rects.js`) | `mods/nebula-blackhole/effect.js` |
 | Black hole effect: what it reads (`hc get`, `hc read`, the split tree), the layers it draws, abort, what happens after | `mods/nebula-blackhole/main.js` |
 | Black hole effect: on or off (Settings → Look → Closing effect) | `ui/section.js` (`effectOn`, `setEffect`), `mods/nebula-settings/look.js` |
 | Black hole effect: its pictures (`collapse.png`, `stars.png`, `flash.png`) | `scripts/generate-blackhole-sprites.mjs` (`npm run blackhole`), which draws what `frameParams` in `effect.js` says |
@@ -25,6 +25,11 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Files: which files are Markdown, front matter as a yaml block, where a link in the rendered view goes (no imports, tested) | `mods/nebula-files/markdown.js` |
 | Spaces list | `mods/nebula-spaces/main.js` |
 | Agents list | `mods/nebula-agents/main.js`; each agent's planet in `planet.js` (layers in `planet/`), its kind and colours in `planet-kind.js` |
+| Agents as a universe: where the stars sit (golden-angle packing, centred), the turn (`PERIOD`, `STEP`), the supernova's phases (`NOVA`), what happened between two looks, the demo (no imports, tested) | `mods/nebula-agents/universe.js` |
+| Agents as a universe: what each state looks like, births, departures, planets, the supernova's ray, the machines' rings, the "Needs you" note | `mods/nebula-agents/universe-view.js`; switched in `main.js` (`agents.view`, the header's `ag-view`, `v`, `toggle-view`) |
+| Agents as a universe: its pictures (glow, core, corona, disks, dust, photon ring, ray, field, one orbit per planet) | `scripts/generate-universe-sprites.mjs` (`npm run universe`) into `mods/nebula-agents/universe/` |
+| Layout rectangles (shared by the black hole and the universe view; no imports, tested) | `ui/layout-rects.js`, then `npm run sync-ui` |
+| Which key the palette and the pane buttons' tooltips name (the layout's own first; on Windows one without the Windows key; no imports, tested) | `ui/key-hint.js`, then `npm run sync-ui` |
 | Command palette, its Nebula group | `mods/nebula-palette/main.js` |
 | Commit graph table, header, Manygit list | `mods/nebula-changes/graph/graph.js` |
 | Git commands, parsing, menus, dialogs | `mods/nebula-changes/graph/git.js` |
@@ -63,6 +68,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Reopen: agent resume commands | `mods/nebula-tabs/reopen.js` |
 | Reopen: process scan, exact pane tree restore | `mods/nebula-tabs/reopen.py` |
 | Claude sessions after a restart: the SessionStart hook (OSC 7577 report, finding Claude, Windows console, install) | `hooks/claude-resume.mjs` |
+| Claude's own sub-agents as planets: the hook that labels Claude's terminal (`nebula.sub.*`; install) | `hooks/claude-subagents.mjs`; read by `labelKids` in `mods/nebula-agents/universe.js` |
 | Keybindings list | `mods/nebula-keys/main.js` |
 | Keybindings list: labels, groups, the filter that reads `alt+d` as `alt-d` (no herdr imports, tested) | `mods/nebula-keys/describe.js` |
 | Browser button: where terminal-browser is (`BROWSER_FIND`), its tab (`browserTab`), the Windows tab (`panelTab`) | `mods/nebula-bar/browser.js` |
@@ -77,7 +83,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Browser on Windows, for agents: the MCP server (tools, snapshot text, refs, keys, the session's browser context, panes, Edge's lifetime, install) | `mcp/nebula-browser.mjs` |
 | Notifications (layout root `toast`) | `mods/nebula-toast/main.js` |
 | Program icons in tabs and pane headers: the coloured logos that replace Herdr's one-colour glyphs (Neovim, `mods/nebula-chrome/neovim.svg`) | `ui/program-icon.js`, then `npm run sync-ui` |
-| Notifications in the system's center: the setting's key and the command per platform, the notes that stay in Herdr (`COPIED`) (shared, no herdr imports, tested) | `ui/system-notify.js`, then `npm run sync-ui` |
+| Notifications in the system's center: the setting's key and the command per platform, Windows' script (`WINDOWS_SCRIPT`, written to `data/nebula-toast/notify.ps1`; the app it posts as kept in `windows-app.txt`), the notes that stay in Herdr (`COPIED`) (shared, no herdr imports, tested; the script runs for real on Windows) | `ui/system-notify.js`, then `npm run sync-ui` |
 | Terminal selection: "Copied to clipboard" and the highlight cleared after a mouse selection; which release finished a selection, how long before it clears (no imports, tested) | `mods/nebula-bar/copied.js` (`SelectionWatch`, `AFTER_DRAG`, `AFTER_CLICK`); the window's mouse, the clear and the note in `mods/nebula-bar/main.js` (`released`) |
 | Settings → Alerts → Notifications (In Herdr or System, Send a test) | `mods/nebula-settings/main.js` (`notifications`) |
 | Terminal right-click menu (layout root `terminal_menu`), space and tab menus | `mods/nebula-menu/main.js` |
@@ -86,7 +92,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 
 ## Shared UI
 
-Edit `ui/components.js` for surfaces, headings, controls, inputs and menu rows, `ui/actions.js` for dialog routing, `ui/scroll-rail.js` for the collapsed sidebar, `ui/section.js` for section focus and the optional panels, `ui/worklist.js` and `ui/text.js` for the DevOps and GitHub panels, `ui/editors.js` for Files' Open ▾ (Files and Settings), `ui/titles.js` for tab and pane names, `ui/system-notify.js` for system notifications (the toast, Settings and the bar's "Copied"), `ui/program-icon.js` for program icons (tabs and pane headers). Then run `npm run sync-ui` once to update every consumer.
+Edit `ui/components.js` for surfaces, headings, controls, inputs and menu rows, `ui/actions.js` for dialog routing, `ui/scroll-rail.js` for the collapsed sidebar, `ui/section.js` for section focus and the optional panels, `ui/worklist.js` and `ui/text.js` for the DevOps and GitHub panels, `ui/editors.js` for Files' Open ▾ (Files and Settings), `ui/titles.js` for tab and pane names, `ui/system-notify.js` for system notifications (the toast, Settings and the bar's "Copied"), `ui/program-icon.js` for program icons (tabs and pane headers), `ui/layout-rects.js` for where the layout's nodes are (the black hole and the agents' universe), `ui/key-hint.js` for which key a tooltip or the palette names (on Windows one without the Windows key). Then run `npm run sync-ui` once to update every consumer.
 
 Herdr rejects imports outside a mod folder. `scripts/sync-ui.mjs` copies the shared sources into each mod that imports them (`ui.js`, `ui-actions.js`, `scroll-rail.js`, `section.js`, `worklist.js`, `text.js`). Do not edit those generated copies; `npm test` checks that they match.
 
@@ -103,6 +109,25 @@ herdr-app check ~/.config/herdr-app/mods/nebula-files
 ```
 
 `check` loads the entry point, helper imports, and initial UI. It does not exercise later clicks, keys or asynchronous states, so also try the change in Herdr. Repo edits and the installed copy are separate.
+
+## Agents as a universe
+
+With agents at work, switch the view and look at it; without any, play the demo (five stars on two machines, every state on a 24 s loop, supernovas included):
+
+```sh
+herdr-app do nebula-agents.toggle-view       # list ↔ universe (also the header's button, or v in the section)
+herdr-app do nebula-agents.universe-demo     # the scripted universe; again to stop
+herdr-app shot
+```
+
+Claude's own sub-agents come from the hook's labels. To try the planets without Claude, run the hook by hand in a Herdr terminal (it labels that terminal):
+
+```sh
+echo '{"hook_event_name":"SubagentStart","agent_id":"one","agent_type":"Explore"}' | NEBULA_SUBAGENTS_DEBUG=1 node hooks/claude-subagents.mjs
+echo '{"hook_event_name":"SubagentStop","agent_id":"one"}' | node hooks/claude-subagents.mjs
+```
+
+The demo's states change at fixed seconds of its loop (`demoStars` in `universe.js`), so a shot at a chosen second shows one: the "reviewer" goes supernova at 8 s, its ray stands at about 9.5–10 s. The stars move every `STEP` (1 s) and glide in between, so two shots a few seconds apart show the turn. Repeating motion (disks, breathing, planets, the question's flicker) is `spin`/`loop` and runs only while drawn. With two agents the universe took about 16 % of one core here, the list about 7.5 %: animations keep Herdr drawing. After changing `ORBIT` or the look of a picture, run `npm run universe`.
 
 ## Black hole effect
 

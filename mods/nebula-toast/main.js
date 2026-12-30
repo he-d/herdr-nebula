@@ -8,13 +8,11 @@
 import { surface, UI } from "./ui.js";
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, shared, exec, window, checking } from "herdr";
+import { props, closeOverlay, run, theme, shared, exec, window, checking, appHome } from "herdr";
+import * as fs from "fs/promises";
 import { NOTIFICATIONS, deliveryOf, postToSystem } from "./system-notify.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
-
-// The Windows app the last note was posted as: finding it takes PowerShell about two seconds.
-let windowsApp = null;
 
 export default class Toast extends View {
   init(_props, cx) {
@@ -24,8 +22,7 @@ export default class Toast extends View {
     this.handing = true;
     cx.spawn(async (cx) => {
       try {
-        const app = await postToSystem(exec, window()?.platform, p, windowsApp);
-        if (app) windowsApp = app;
+        await postToSystem(exec, window()?.platform, p, { appHome: appHome(), fs });
         closeOverlay(p.overlay);
         return;
       } catch (e) {
@@ -37,7 +34,7 @@ export default class Toast extends View {
   }
 
   render(cx) {
-    // Nothing to see while the system takes it (well under a second once the app is known).
+    // Nothing to see while the system takes it (on Windows about half a second: PowerShell starting).
     if (this.handing) return div();
     const t = theme();
     const p = props() ?? {};

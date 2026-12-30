@@ -3,9 +3,9 @@
 //
 //   node scripts/generate-backgrounds.mjs [--width 1920] [--height 1080]
 //                                         [--seed 20261127] [--out <dir>]
-//                                         [--only galaxy|blackhole]
 //
-// Writes backgrounds/nebula/1-spiral-galaxy.png and 2-black-hole.png.
+// Writes backgrounds/nebula/1-spiral-galaxy.png. The black hole below is no wallpaper any more
+// (2-black-hole.png went in 1.5.0): scripts/generate-blackhole-sprites.mjs draws the closing effect with it.
 // No dependencies, no input images: every pixel is computed here, and the PNG
 // container is written by hand (zlib from Node core only). A seeded PRNG makes
 // reruns byte-identical.
@@ -495,7 +495,8 @@ export function renderGalaxy(w, h, seed, opt = {}) {
 // pierces the equatorial plane inside the disk it picks up emission, so the
 // lensed arc over/under the shadow and the photon ring fall out of the physics.
 
-// `opt` (all optional) is for scripts/generate-blackhole-sprites.mjs; without it this is the wallpaper.
+// `opt` (all optional) is for scripts/generate-blackhole-sprites.mjs; without it, the full scene
+// the 2-black-hole.png wallpaper was.
 //   centerX, centerY, shadowPx, inclination, roll, diskOuter, diskBrightness: as in BLACKHOLE
 //   spin: turns the disk's texture (radians); scene: false leaves out backdrop and stars
 //   trans: a Float32Array(w * h) that receives how much of what is behind each pixel gets through
@@ -652,18 +653,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const height = parseInt(args.height ?? '1080', 10);
   const seed = parseInt(args.seed ?? '20261127', 10);
   if (!(width >= 320 && height >= 200) || Number.isNaN(seed)) {
-    throw new Error('Usage: generate-backgrounds.mjs [--width N] [--height N] [--seed N] [--out DIR] [--only galaxy|blackhole]');
+    throw new Error('Usage: generate-backgrounds.mjs [--width N] [--height N] [--seed N] [--out DIR]');
   }
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const outDir = args.out ? resolve(args.out) : join(repoRoot, 'backgrounds', 'nebula');
   mkdirSync(outDir, { recursive: true });
 
   const jobs = [
-    ['galaxy', '1-spiral-galaxy.png', renderGalaxy],
-    ['blackhole', '2-black-hole.png', renderBlackHole],
+    ['1-spiral-galaxy.png', renderGalaxy],
   ];
-  for (const [key, file, render] of jobs) {
-    if (args.only && args.only !== key) continue;
+  for (const [file, render] of jobs) {
     const t0 = performance.now();
     const { rgb, meanLuma } = quantize(render(width, height, seed));
     const png = encodePNG(width, height, rgb);
