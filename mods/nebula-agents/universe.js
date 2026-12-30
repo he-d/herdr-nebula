@@ -18,7 +18,7 @@ export const STEP = 1000;
 // Sizes in px at scale 1. A star's glow and core; a working star's disk; planets on orbits
 // ORBIT.first + i * ORBIT.gap out, at most MAX_PLANETS of them (the rest only counted).
 export const STAR = { glow: 34, core: 11, disk: 40, hole: 12 };
-export const ORBIT = { first: 14, gap: 4, dot: 2.6 };
+export const ORBIT = { first: 23, gap: 4.5, dot: 2.6 };
 export const MAX_PLANETS = 6;
 export const orbitRadius = (i) => ORBIT.first + ORBIT.gap * i;
 
@@ -46,6 +46,32 @@ export function novaAt(ms) {
     start = end;
   }
   return null;
+}
+
+// A question, as Agent Universe's attention rings: rings go out from the star one after another,
+// each for RIPPLE.ms, a new one every RIPPLE.every ms (three out at once), all on one clock.
+export const RIPPLE = { ms: 1800, every: 600 };
+// When the rings out at `now` started, oldest first.
+export function ripplesAt(now) {
+  const last = Math.floor(now / RIPPLE.every) * RIPPLE.every;
+  const out = [];
+  for (let start = last - RIPPLE.ms + RIPPLE.every; start <= last; start += RIPPLE.every) out.push(start);
+  return out;
+}
+
+// Claude's own sub-agents (its Agent tool's), which Herdr can't see: hooks/claude-subagents.mjs
+// labels Claude's terminal `nebula.sub.<id>=<start ms>:<type>` while each runs. As planets, oldest
+// first: [{ address, status, kind }].
+export const SUB_LABEL = "nebula.sub.";
+export function labelKids(address, labels) {
+  return Object.entries(labels ?? {})
+    .filter(([k]) => k.startsWith(SUB_LABEL) && k.length > SUB_LABEL.length)
+    .map(([k, v]) => {
+      const [at, kind] = String(v ?? "").split(":");
+      return { address: `${address}#${k.slice(SUB_LABEL.length)}`, status: "working", kind: kind || "agent", at: Number(at) || 0 };
+    })
+    .sort((a, b) => a.at - b.at || (a.address < b.address ? -1 : 1))
+    .map(({ at, ...kid }) => kid);
 }
 
 // A new star brightens for IGNITE ms; one that went fades for FADE ms.

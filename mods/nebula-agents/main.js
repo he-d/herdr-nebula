@@ -13,7 +13,7 @@ import { runNebula } from "./ui-actions.js";
 import { planet } from "./planet.js";
 import { PLANET_COLORS, planetKind, stateColor } from "./planet-kind.js";
 import { Universe, universeArea } from "./universe-view.js";
-import { STEP, demoStars } from "./universe.js";
+import { STEP, demoStars, labelKids } from "./universe.js";
 import { layoutRects } from "./layout-rects.js";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, home, settings, nextCommand } from "herdr";
@@ -416,6 +416,7 @@ export default class Agents extends View {
       if (!this.universeAt || now - this.universeAt > 3 * STEP) this.universe = new Universe();
       this.universeAt = now;
       const machineOf = new Map(spaces().map((sp) => [sp.id, sp.machine ?? null]));
+      const labelsOf = new Map(all.map((tm) => [tm.address, tm.labels]));
       const keyboard = this.handle.is_focused();
       const few = natural.length <= 5;
       const stars = this.demo ? demoStars(now, PLANET_COLORS) : natural.map((a) => {
@@ -423,7 +424,9 @@ export default class Agents extends View {
         const where = place(a), task = detail.get(a.address);
         const name = a.pane_name?.trim() || where || task || label(a) || a.address;
         const host = machineOf.get(a.space) ?? null;
-        const kids = this.tree(all, a.address).map((k) => ({ address: k.t.address, status: kidStatus(k.t, this.listed) }));
+        // Its sub-agents: Herdr's (started with hc run) and Claude's own (labels from hooks/claude-subagents.mjs).
+        const claude = labelKids(a.address, labelsOf.get(a.address));
+        const kids = [...this.tree(all, a.address).map((k) => ({ address: k.t.address, status: kidStatus(k.t, this.listed) })), ...claude];
         const when = this.since(a);
         const cursor = keyboard && this.cursor === a.address;
         return {
@@ -432,19 +435,10 @@ export default class Agents extends View {
           // Every name while there are few; else the ones that matter now (the rest on hover).
           showLabel: few || a.focused || cursor || this.hovered === a.address || a.status === "blocked" || a.status === "done",
           tip: [name, ...[where, task].filter((x) => x && x !== name), WORD[a.status], when ? duration(now - when) : null,
-            kids.length ? `${kids.length} sub-agent${kids.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" \u00b7 "),
+            kids.length ? `${kids.length} sub-agent${kids.length === 1 ? "" : "s"}${claude.length ? ` (${claude.map((k) => k.kind).join(", ")})` : ""}` : null].filter(Boolean).join(" \u00b7 "),
         };
       });
-      // A birth or a supernova under way needs the view again sooner than the next step.
-      const wake = this.universe.look(stars, now);
-      if (wake != null && !(this.wakeAt > now && this.wakeAt <= now + wake)) {
-        const at = (this.wakeAt = now + wake);
-        cx.spawn(async (cx) => {
-          await cx.sleep(wake);
-          if (this.wakeAt === at) this.wakeAt = null;
-          cx.notify();
-        });
-      }
+      this.universe.look(stars, now);
       // Its room: the agents block (from the layout, at zoom 1) less the header and the margins.
       const view = globalThis.window?.viewport_size?.();
       const zoom = Number(settings()?.zoom) || 1;
@@ -459,8 +453,19 @@ export default class Agents extends View {
           cx.notify();
         },
       };
+      const drawn = this.universe.render(t, { stars, w, h, now, on });
+      // A birth, a supernova or a question under way needs the view again sooner than the next step.
+      const wake = this.universe.wake(now);
+      if (wake != null && !(this.wakeAt > now && this.wakeAt <= now + wake)) {
+        const at = (this.wakeAt = now + wake);
+        cx.spawn(async (cx) => {
+          await cx.sleep(wake);
+          if (this.wakeAt === at) this.wakeAt = null;
+          cx.notify();
+        });
+      }
       const asking = stars.filter((st) => st.status === "blocked");
-      return universeArea(t, this.universe.render(t, { stars, w, h, now, on }), asking.length,
+      return universeArea(t, drawn, asking.length,
         () => asking[0]?.pane && run("pane.focus", { pane: asking[0].pane }));
     };
 

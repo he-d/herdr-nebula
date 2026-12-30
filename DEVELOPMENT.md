@@ -67,6 +67,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Reopen: agent resume commands | `mods/nebula-tabs/reopen.js` |
 | Reopen: process scan, exact pane tree restore | `mods/nebula-tabs/reopen.py` |
 | Claude sessions after a restart: the SessionStart hook (OSC 7577 report, finding Claude, Windows console, install) | `hooks/claude-resume.mjs` |
+| Claude's own sub-agents as planets: the hook that labels Claude's terminal (`nebula.sub.*`; install) | `hooks/claude-subagents.mjs`; read by `labelKids` in `mods/nebula-agents/universe.js` |
 | Keybindings list | `mods/nebula-keys/main.js` |
 | Keybindings list: labels, groups, the filter that reads `alt+d` as `alt-d` (no herdr imports, tested) | `mods/nebula-keys/describe.js` |
 | Browser button: where terminal-browser is (`BROWSER_FIND`), its tab (`browserTab`), the Windows tab (`panelTab`) | `mods/nebula-bar/browser.js` |
@@ -116,6 +117,13 @@ With agents at work, switch the view and look at it; without any, play the demo 
 herdr-app do nebula-agents.toggle-view       # list ↔ universe (also the header's button, or v in the section)
 herdr-app do nebula-agents.universe-demo     # the scripted universe; again to stop
 herdr-app shot
+```
+
+Claude's own sub-agents come from the hook's labels. To try the planets without Claude, run the hook by hand in a Herdr terminal (it labels that terminal):
+
+```sh
+echo '{"hook_event_name":"SubagentStart","agent_id":"one","agent_type":"Explore"}' | NEBULA_SUBAGENTS_DEBUG=1 node hooks/claude-subagents.mjs
+echo '{"hook_event_name":"SubagentStop","agent_id":"one"}' | node hooks/claude-subagents.mjs
 ```
 
 The demo's states change at fixed seconds of its loop (`demoStars` in `universe.js`), so a shot at a chosen second shows one: the "reviewer" goes supernova at 8 s, its ray stands at about 9.5–10 s. The stars move every `STEP` (1 s) and glide in between, so two shots a few seconds apart show the turn. Repeating motion (disks, breathing, planets, the question's flicker) is `spin`/`loop` and runs only while drawn. With two agents the universe took about 16 % of one core here, the list about 7.5 %: animations keep Herdr drawing. After changing `ORBIT` or the look of a picture, run `npm run universe`.

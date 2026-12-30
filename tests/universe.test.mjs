@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile, access } from 'node:fs/promises';
 import {
-  TAU, PERIOD, STEP, ORBIT, MAX_PLANETS, LABEL, NOVA, NOVA_MS, DEMO_MS,
-  orbitRadius, extentOf, novaAt, happenings, layoutUniverse, fitScale, angleAt, turn, mix, hash, unit, demoStars,
+  TAU, PERIOD, STEP, ORBIT, STAR, MAX_PLANETS, LABEL, NOVA, NOVA_MS, DEMO_MS, RIPPLE, SUB_LABEL,
+  orbitRadius, extentOf, novaAt, ripplesAt, labelKids, happenings, layoutUniverse, fitScale, angleAt, turn, mix, hash, unit, demoStars,
 } from '../mods/nebula-agents/universe.js';
 import { PLANET_COLORS } from '../mods/nebula-agents/planet-kind.js';
 
@@ -11,7 +11,8 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('a star takes room for its name, and more for its planets, up to the last shown one', () => {
   assert.equal(extentOf(0), LABEL / 2 - 6);
-  assert.equal(extentOf(1), extentOf(0), 'one planet fits the name\'s room');
+  assert.ok(extentOf(1) >= extentOf(0));
+  assert.ok(orbitRadius(0) - ORBIT.dot > STAR.disk / 2, 'planets go round outside a black hole\'s disk');
   for (let n = 1; n < MAX_PLANETS; n++) assert.ok(extentOf(n + 1) >= extentOf(n));
   assert.equal(extentOf(MAX_PLANETS + 5), extentOf(MAX_PLANETS), 'planets past the last orbit are only counted');
   assert.equal(extentOf(MAX_PLANETS), orbitRadius(MAX_PLANETS - 1) + ORBIT.dot + 4);
@@ -138,4 +139,32 @@ test('the view is switched from the header, the v key, the palette, and the demo
   const palette = await read('mods/nebula-palette/main.js');
   assert.match(palette, /\["nebula-agents\.toggle-view", \{\}, "Agents as a universe or a list"/);
   for (const icon of ['orbit', 'list']) await access(new URL(`../mods/nebula-chrome/${icon}.svg`, import.meta.url));
+});
+
+test('a question sends a ring out every RIPPLE.every ms, three at once, on one clock', () => {
+  assert.equal(RIPPLE.ms / RIPPLE.every, 3);
+  assert.deepEqual(ripplesAt(6000), [4800, 5400, 6000]);
+  assert.deepEqual(ripplesAt(6599), [4800, 5400, 6000]);
+  assert.deepEqual(ripplesAt(6600), [5400, 6000, 6600]);
+  for (const now of [0, 123, 59999]) {
+    const r = ripplesAt(now);
+    assert.equal(r.length, 3);
+    assert.ok(r.every((start) => start <= now && now - start < RIPPLE.ms), 'every ring is out now');
+  }
+});
+
+test('Claude\'s own sub-agents come from the labels on its terminal, oldest first', () => {
+  const labels = { [`${SUB_LABEL}b2`]: '200:Plan', [`${SUB_LABEL}a1`]: '100:Explore', [`${SUB_LABEL}c3`]: 'junk', [SUB_LABEL]: '1:x', 'herdr.space': 'sp1' };
+  assert.deepEqual(labelKids('t5', labels), [
+    { address: 't5#c3', status: 'working', kind: 'agent' },
+    { address: 't5#a1', status: 'working', kind: 'Explore' },
+    { address: 't5#b2', status: 'working', kind: 'Plan' },
+  ]);
+  assert.deepEqual(labelKids('t5', undefined), []);
+  assert.deepEqual(labelKids('build/t2', { [`${SUB_LABEL}x`]: '5:Explore' })[0].address, 'build/t2#x');
+});
+
+test('the hook and the view agree on the label', async () => {
+  const { PREFIX } = await import('../hooks/claude-subagents.mjs');
+  assert.equal(PREFIX, SUB_LABEL);
 });

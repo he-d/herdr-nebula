@@ -1,8 +1,8 @@
 // Draws the agents' universe (universe.js has the geometry and the timing). What repeats is
-// native (`spin`, `loop`): disks turn, stars breathe, planets go round, a question flickers. What
-// happens once (a star born or gone, a planet out or back, a supernova, the slow turn) is a target
-// the view sets and `transition` glides to. So the view renders only to move the stars on (every
-// STEP) and at the steps of a supernova.
+// native (`spin`, `loop`): disks turn, stars breathe, planets go round, a question swells. What
+// happens once (a star born or gone, a planet out or back, a supernova, a question's ring going
+// out, the slow turn) is a target the view sets and `transition` glides to. So the view renders
+// to move the stars on (every STEP), at the steps of a supernova, and for each ring of a question.
 //
 // The pictures are one-colour SVGs (scripts/generate-universe-sprites.mjs) tinted with the star's
 // colour, its program's as in the list (planet-kind.js).
@@ -10,7 +10,7 @@ import { div, svg } from "gpui-kit";
 import { stateColor } from "./planet-kind.js";
 import {
   STAR, STEP, ORBIT, MAX_PLANETS, NOVA, NOVA_MS, IGNITE, FADE, LABEL,
-  extentOf, orbitRadius, novaAt, layoutUniverse, fitScale, angleAt, turn, happenings, mix, unit,
+  RIPPLE, extentOf, orbitRadius, novaAt, ripplesAt, layoutUniverse, fitScale, angleAt, turn, happenings, mix, unit,
 } from "./universe.js";
 
 const DIR = "mods/nebula-agents/universe";
@@ -38,10 +38,11 @@ export class Universe {
     this.kidGhosts = new Map(); // planet address → { parent, i, status, until }: planets going back in
     this.drawn = new Map(); // address → { star, at, scale } as last drawn
     this.first = new Set(); // born and not drawn yet: drawn small first, then glide out
+    this.rippled = new Set(); // a question's rings drawn so far (each drawn small once, then goes out)
+    this.again = false; // something was drawn at its start and needs its second frame
   }
 
-  // Notes what happened since the last look. Returns the ms until the view should look again for
-  // the next step of something under way, or null.
+  // Notes what happened since the last look.
   look(stars, now) {
     const statuses = new Map(stars.map((s) => [s.address, s.status]));
     const known = this.statuses !== null;
@@ -70,11 +71,18 @@ export class Universe {
     for (const [a, at] of this.born) if (now - at >= IGNITE) this.born.delete(a);
     for (const [a, g] of this.ghosts) if (now >= g.until) { this.ghosts.delete(a); this.drawn.delete(a); }
     for (const [k, g] of this.kidGhosts) if (now >= g.until || !this.drawn.has(g.parent)) this.kidGhosts.delete(k);
-    // The next step: a born star's second frame, a supernova's next phase, a ghost gone.
+    for (const id of this.rippled) if (Number(id.split("-ripple-")[1]) < now - RIPPLE.ms - 1000) this.rippled.delete(id);
+  }
+
+  // After a render: the ms until the view should render again for something under way (a second
+  // frame, a supernova's next phase, a ghost gone, a question's next ring), or null.
+  wake(now) {
     const waits = [];
-    if (this.first.size) waits.push(40);
+    if (this.again) waits.push(30);
+    this.again = false;
     for (const at of this.novas.values()) { const n = novaAt(now - at); if (n) waits.push(n.next + 10); }
     for (const g of [...this.ghosts.values(), ...this.kidGhosts.values()]) waits.push(g.until - now + 10);
+    if ([...(this.statuses?.values() ?? [])].includes("blocked")) waits.push(RIPPLE.every - (now % RIPPLE.every) + 10);
     return waits.length ? Math.max(16, Math.min(...waits)) : null;
   }
 
@@ -93,6 +101,7 @@ export class Universe {
       this.drawn.set(s.address, { star: s, at: where, scale });
       drawn.push(this.star(t, s, where, scale, now, on));
     }
+    if (this.first.size) this.again = true;
     for (const [a, g] of this.ghosts) {
       if (!stars.some((s) => s.address === a)) drawn.push(this.star(t, g.star, g.at, g.scale, now, null, true));
     }
@@ -144,12 +153,16 @@ export class Universe {
         .text_color(light).opacity(fresh ? 0.95 : 0).transition("opacity", ease(IGNITE, "ease-out")));
     }
     if (nova && nova.phase !== "rebirth") el = el.children(this.burst(s, c, scale, color, light, nova.phase));
+    if (!ghost && status === "blocked") el = el.children(this.ripples(t, s, c, scale, now));
     if (!ghost && !nova && s.status === "done") {
-      el = el.child(centred(div(), c, STAR.core * 2.1 * scale).rounded_full().border(1.5).border_color(stateColor(t, "done")).opacity(0.95));
+      el = el.child(centred(div(), c, STAR.core * 2.1 * scale).rounded_full().border(2.5).border_color(stateColor(t, "done")));
     }
     if (!ghost && s.cursor) el = el.child(centred(div(), c, STAR.glow * 1.15 * scale).rounded_full().border(1).border_color(t.accent));
     if (!ghost && s.showLabel) {
-      el = el.child(div().absolute().left(c - LABEL / 2).w(LABEL).top(c + (STAR.glow / 2) * scale).text_center().text_size(10)
+      // Below the star, its disk and its last planet's orbit.
+      const shown = Math.min(s.kids.length, MAX_PLANETS);
+      const below = Math.max(STAR.glow / 2, status === "working" ? STAR.disk / 2 : 0, shown ? orbitRadius(shown - 1) + ORBIT.dot : 0);
+      el = el.child(div().absolute().left(c - LABEL / 2).w(LABEL).top(c + below * scale).text_center().text_size(10)
         .truncate().text_color(s.focused ? INK.strong : INK.soft).child(s.label));
     }
     if (on && !ghost) {
@@ -177,19 +190,16 @@ export class Universe {
       ];
     }
     if (status === "blocked") {
-      // A question: the star swells in its colour and flickers, a violet ring goes out from it.
-      const g = STAR.glow * scale, big = g * 1.5, ring = STAR.core * 1.3 * scale, wide = STAR.core * 3.2 * scale;
+      // A question, as in Agent Universe: the star swells, big and bright in its own colour, and
+      // slowly breathes; rings go out from it one after another (ripples()). It doesn't blink.
+      const g = STAR.glow * 1.6 * scale, big = g * 1.12;
       const swell = (el, from, to, period) => el.absolute().size(from)
         .loop("width", { from, to, period }).loop("height", { from, to, period })
         .loop("left", { from: c - from / 2, to: c - to / 2, period }).loop("top", { from: c - from / 2, to: c - to / 2, period });
-      const ask = stateColor(t, "blocked");
       return [
-        div().absolute().left(0).top(0).size(c * 2).loop("opacity", { from: 0.55, to: 1, period: 700 })
-          .child(div().absolute().left(0).top(0).size(c * 2).loop("opacity", { from: 0.6, to: 1, period: 1130 })
-            .child(swell(svg(`${DIR}/glow.svg`), g, big, 1800).text_color(color))),
-        layer("corona", STAR.core * 1.7, mix(color, WHITE, 0.4)),
-        layer("core", STAR.core * 1.15, light),
-        swell(div(), ring, wide, 1100).rounded_full().border(1.5).border_color(ask).loop("opacity", { from: 0.9, to: 0.05, period: 1100 }),
+        swell(svg(`${DIR}/glow.svg`), g, big, 2400).text_color(color),
+        layer("corona", STAR.core * 2.3, mix(color, WHITE, 0.3)),
+        layer("core", STAR.core * 1.5, mix(color, WHITE, 0.35)),
       ];
     }
     // Idle (and done, which has its ring on top): a calm star that breathes.
@@ -199,6 +209,22 @@ export class Universe {
       layer("corona", STAR.core * 1.7, mix(color, WHITE, 0.4)).opacity(0.75),
       layer("core", STAR.core, light),
     ];
+  }
+
+  // A question's rings, in the question's violet: each is drawn small at the star once, then goes
+  // out and fades over what is left of its RIPPLE.ms. A ring's id names when it started, so a new
+  // one is a new element (a reused one would glide back in).
+  ripples(t, s, c, scale, now) {
+    const ask = stateColor(t, "blocked");
+    const from = STAR.core * 1.5 * scale, to = STAR.glow * 3.2 * scale;
+    return ripplesAt(now).map((start) => {
+      const id = `u-${s.address}-ripple-${start}`;
+      const fresh = !this.rippled.has(id);
+      if (fresh) { this.rippled.add(id); this.again = true; }
+      const left = Math.max(16, RIPPLE.ms - (now - start));
+      return glide(div().id(id), c, fresh ? from : to, ease(left, "ease-out")).rounded_full().border(1.5).border_color(ask)
+        .opacity(fresh ? 0.9 : 0).transition("opacity", ease(left, "ease-in"));
+    });
   }
 
   // Its sub-agents as planets. A new one comes out of the star, one that ended goes back in; in a
