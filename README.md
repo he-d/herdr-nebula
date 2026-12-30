@@ -198,7 +198,7 @@ The layout binds no `terminal` keys, so Ctrl+arrow word movement in your shell s
 
 ### Windows
 
-- Many `super-*` keys (Win+K, Win+W, Win+F, Win+C, Win+V) are taken by Windows; every action is in the palette (`ctrl-shift-p`).
+- Many `super-*` keys (Win+K, Win+W, Win+F, Win+C, Win+V) are taken by Windows and never reach Herdr. Use the other key of the same row: `ctrl-shift-z` zooms, `ctrl-shift-x` closes the pane, `ctrl-shift-c`/`ctrl-shift-v` copy and paste, `ctrl-shift-/` shows the keys; the palette and the pane buttons' tooltips name those on Windows, and the keys list (`ctrl-shift-/`) dims a key Windows keeps and says which one does the same ("Windows takes it · ctrl-shift-z"). Every action is in the palette (`ctrl-shift-p`).
 - Reopening a closed tab restores a row of panes; exact splits and agent resume need Linux (`/proc`, `python3`).
 - The browser button (globe) opens the `nebula-browser` prototype in a new tab (Edge in the background, see Features); terminal-browser runs on Windows only inside WSL. Only this browser can be given to an agent (`mcp/nebula-browser.mjs`).
 

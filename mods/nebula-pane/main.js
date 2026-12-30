@@ -1,13 +1,15 @@
 // A pane's header, for layouts that frame their panes:
 //   { "tab": "active", "pane": { "header": { "content": { "mod": "nebula-pane" } } } }
 // Shows the program's icon (the app's program table), the agent's name or
-// the terminal's title, the folder, and the agent's status; buttons split, zoom and close
-// this pane. Props from the app: { pane, terminal }. Click: focus the pane.
+// the terminal's title, the folder, and the agent's status; while hovered, buttons split, zoom
+// and (rightmost, where windows have theirs) close this pane, each saying what it does and its key.
+// Props from the app: { pane, terminal }. Click: focus the pane.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home } from "herdr";
+import { panes, props, run, theme, home, keys, shared, window } from "herdr";
 import { requestClose } from "./close.js";
+import { keyHint } from "./key-hint.js";
 import { statusColor } from "./state-colors.js";
 import { titleText } from "./titles.js";
 import { programIcon } from "./program-icon.js";
@@ -20,6 +22,26 @@ function folder(cwd) {
   // Windows folders come with backslashes: C:\Users\me\project reads ~\project.
   return cwd === h ? "~" : h && cwd.startsWith(h) && /^[\\/]/.test(cwd.slice(h.length)) ? "~" + cwd.slice(h.length) : cwd;
 }
+
+// The key bound to `action` ("pane.zoom", "pane.split:right"), as the palette finds it: this
+// layout's own before the global ones, on Windows one without the Windows key; null when none is.
+function keyFor(action) {
+  return keyHint(keys(), action, { layout: shared("layout") ?? "", platform: window()?.platform });
+}
+
+// What a header button does, for its tooltip: the words, then its key if it has one.
+const BUTTONS = {
+  "split-right": ["Split right: a new terminal beside this one", "pane.split:right"],
+  "split-down": ["Split down: a new terminal below this one", "pane.split:down"],
+  zoom: ["Zoom: this pane fills the tab", "pane.zoom"],
+  unzoom: ["Unzoom: the tab's other panes come back", "pane.zoom"],
+  close: ["Close this pane", "pane.close"],
+};
+const tipOf = (icon) => {
+  const [words, action] = BUTTONS[icon];
+  const key = keyFor(action);
+  return key ? `${words} (${key})` : words;
+};
 
 export default class Pane extends View {
   init() {
@@ -44,6 +66,7 @@ export default class Pane extends View {
       .border_color(t.surface)
       .text_color(t.dim)
       .hover((s) => s.bg(t.foreground + "14").border_color(t.foreground + "40").text_color(t.foreground))
+      .tooltip(tipOf(icon))
       .on_click((_e, cx) => {
         cx.stop_propagation();
         if (command === "pane.close") requestClose(command, args);
@@ -88,7 +111,8 @@ export default class Pane extends View {
       .when(this.hovered && !p.zoomed, el => el
         .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
         .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
-        .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane }))
-        .when(!this.alone(p), (e) => e.child(this.button(t, `ph-z-${pane}`, "zoom", "pane.zoom", { pane }))));
+        .when(!this.alone(p), (e) => e.child(this.button(t, `ph-z-${pane}`, "zoom", "pane.zoom", { pane })))
+        // Close last, at the right end, as a window's.
+        .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })));
   }
 }

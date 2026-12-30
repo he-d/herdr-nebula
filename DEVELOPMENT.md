@@ -29,6 +29,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 | Agents as a universe: what each state looks like, births, departures, planets, the supernova's ray, the machines' rings, the "Needs you" note | `mods/nebula-agents/universe-view.js`; switched in `main.js` (`agents.view`, the header's `ag-view`, `v`, `toggle-view`) |
 | Agents as a universe: its pictures (glow, core, corona, disks, dust, photon ring, ray, field, one orbit per planet) | `scripts/generate-universe-sprites.mjs` (`npm run universe`) into `mods/nebula-agents/universe/` |
 | Layout rectangles (shared by the black hole and the universe view; no imports, tested) | `ui/layout-rects.js`, then `npm run sync-ui` |
+| Which key the palette and the pane buttons' tooltips name (the layout's own first; on Windows one without the Windows key; no imports, tested) | `ui/key-hint.js`, then `npm run sync-ui` |
 | Command palette, its Nebula group | `mods/nebula-palette/main.js` |
 | Commit graph table, header, Manygit list | `mods/nebula-changes/graph/graph.js` |
 | Git commands, parsing, menus, dialogs | `mods/nebula-changes/graph/git.js` |
@@ -91,7 +92,7 @@ Each folder under `mods/` is a self-contained Herdr mod, with its own copy of ev
 
 ## Shared UI
 
-Edit `ui/components.js` for surfaces, headings, controls, inputs and menu rows, `ui/actions.js` for dialog routing, `ui/scroll-rail.js` for the collapsed sidebar, `ui/section.js` for section focus and the optional panels, `ui/worklist.js` and `ui/text.js` for the DevOps and GitHub panels, `ui/editors.js` for Files' Open ▾ (Files and Settings), `ui/titles.js` for tab and pane names, `ui/system-notify.js` for system notifications (the toast, Settings and the bar's "Copied"), `ui/program-icon.js` for program icons (tabs and pane headers), `ui/layout-rects.js` for where the layout's nodes are (the black hole and the agents' universe). Then run `npm run sync-ui` once to update every consumer.
+Edit `ui/components.js` for surfaces, headings, controls, inputs and menu rows, `ui/actions.js` for dialog routing, `ui/scroll-rail.js` for the collapsed sidebar, `ui/section.js` for section focus and the optional panels, `ui/worklist.js` and `ui/text.js` for the DevOps and GitHub panels, `ui/editors.js` for Files' Open ▾ (Files and Settings), `ui/titles.js` for tab and pane names, `ui/system-notify.js` for system notifications (the toast, Settings and the bar's "Copied"), `ui/program-icon.js` for program icons (tabs and pane headers), `ui/layout-rects.js` for where the layout's nodes are (the black hole and the agents' universe), `ui/key-hint.js` for which key a tooltip or the palette names (on Windows one without the Windows key). Then run `npm run sync-ui` once to update every consumer.
 
 Herdr rejects imports outside a mod folder. `scripts/sync-ui.mjs` copies the shared sources into each mod that imports them (`ui.js`, `ui-actions.js`, `scroll-rail.js`, `section.js`, `worklist.js`, `text.js`). Do not edit those generated copies; `npm test` checks that they match.
 
