@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-30
+
 ### Added
 
 - Claude's own sub-agents in the agents' universe: an optional Claude Code hook (`node hooks/claude-subagents.mjs install`) labels Claude's terminal while each of its Agent tool's sub-agents runs, and the universe draws them as planets round Claude's star. Herdr itself only sees sub-agents started with `hc run`.
@@ -145,7 +147,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changes: `j`/`k`, arrows and `g`/`G` move through the files (they did nothing).
 - Files on Windows: folders whose path has a space or an apostrophe failed to list ("path not found"), and names with umlauts or other non-ASCII characters came out garbled.
 
-[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/he-d/herdr-nebula/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/he-d/herdr-nebula/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/he-d/herdr-nebula/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/he-d/herdr-nebula/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/he-d/herdr-nebula/compare/v1.2.1...v1.3.0
